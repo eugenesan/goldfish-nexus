@@ -30,12 +30,16 @@ Hard rules:
   (bootstrap §4.6).
 * No Python or MicroPython on the target.
 * Goldfish invariants: stateless by design — no PIN/settings storage, seed
-  and keys in RAM only, nothing written to flash by the app, no RNG
-  introduced (dice/coins/draw only), strict review rules and native-segwit
-  scope preserved unless a decision explicitly overrides them.
-* Required port items: power-off latch onto `UI_WIPE_CONFIRM`
-  (`platform_power_off()`), NFC/SeedKeeper card screens, unified sighash
-  `0x21` for segwit ECDSA (bootstrap §4.7).  Do not silently drop them.
+  and keys in RAM only, nothing written to flash by the app, no local RNG
+  introduced (dice/coins/draw only; SeedKeeper new uses the trusted card's
+  generator, bootstrap §4.6), strict review rules and native-segwit scope
+  preserved unless a decision explicitly overrides them.
+* Required port items (bootstrap §4.9): Home top-right hamburger menu
+  (PowerOff, SeedKeeper; AnalyzeDevice/Settings deferred), power button
+  short <400 ms forces screensaver idle counter to 0 / long >=400 ms opens
+  PowerOff page, New/Load Seed menu with SeedKeeper new/load, Back up menu
+  SeedKeeper save, SeedKeeper maintenance hub, unified sighash `0x21` for
+  segwit ECDSA (bootstrap §4.7).  Do not silently drop them.
 * Build products go under the selected target root `GOLDFISH_NEXUS_TMP`
   in `artifacts/{build,deps,tests}`; persistent SHA-256-pinned downloads
   live in the checkout's `artifacts/downloads/`.  Never leave generated

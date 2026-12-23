@@ -19,10 +19,15 @@ stateless model is accepted as-is (no PIN, no settings storage). Feature
 loss vs. Kern is accepted, with BBQr the only open question (assumed
 non-issue pending research: Goldfish's animated-UR flows already cover
 Sparrow/Dove-style wallets; BBQr mainly matters for very large PSBTs).
-NFC/SeedKeeper is **required** (§5, Phase 1b). Power-off latches onto
-Goldfish's existing Forget/wipe confirmation (§4.5). **Unified sighash
+NFC/SeedKeeper is **required** (§5, Phase 1b). Power-off uses a PowerOff page
+sharing Goldfish's existing Forget/wipe confirmation pattern (§4.5). **Unified sighash
 (0x21) is also required** (§4.7) — Goldfish currently refuses it, Kern
-supports it, and it must not be lost in the port.
+supports it, and it must not be lost in the port. **UI revisions from the
+Task 0 simulator review (2026-12-23, §4.9):** Home top-right becomes a
+hamburger menu (PowerOff, SeedKeeper, optional AnalyzeDevice/Settings);
+power button short press <400 ms fast-forwards the screensaver counter to
+0, long press >=400 ms opens PowerOff; SeedKeeper save lives in Back up
+after loading the seed; New/Load Seed menu hosts SeedKeeper new and load.
 
 Goldfish's architecture is unusually portable: the whole signer (UI + logic,
 ~11k lines excluding the simulator's stb_image) lives in `firmware/src/app`
@@ -332,10 +337,10 @@ New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
 - `main_goldfish.cpp`: `--camd` child dispatch (reuse
   `kern_camera_run_child`), `bare_init_setup()` + `bare_supervisor_start()`
   when PID 1, `wipe_arm()` equivalent, `bsp_display_start()`, `ui_build()`,
-  LVGL timer loop with the physical power-button poll mapped to
-  `ui_screensaver()` toggle (Goldfish screensaver hides fingerprint;
-  Nexus power button currently toggles kern's — reuse the 400 ms
-  delayed-engage/double-press logic shape, minus session lock).
+  LVGL timer loop with the physical power-button poll (§4.9): short press
+  <400 ms fast-forwards the screensaver idle counter to 0; long press
+  >=400 ms opens the PowerOff page.  (Goldfish screensaver hides the
+  fingerprint; no toggle/double-press lock.)
 - Camera adapter (`platform_*` in `qrscan.h` terms): camd launch via
   `kern_camera_launch()`, shm seqlock reader, frame copy with orientation
   transform matching kern's scanner conventions, still = center-crop
@@ -355,10 +360,12 @@ New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
   manifest machinery; output names `goldfish-nexus-bare-<kind>-*.img`.
 - Exit criteria: functional signer on dev image at 240×320 logical UI
   scaled into the panel (fast path) — type words, scan SeedQR, sign a
-  testnet PSBT from a camera photo feed or live camera.
-- Phase 1b (NFC, §4.6): link kern's NFC + SeedKeeper C components;
-  Scan-seed card source, Back up → Save to card, Wallet-options card
-  maintenance. PIN pad reuses the child-number keypad pattern.
+  testnet PSBT from a camera photo feed or live camera; revised UI entry
+  points (§4.9) in place.
+- Phase 1b (NFC/SeedKeeper, §4.6/§4.9): link kern's NFC + SeedKeeper C
+  components; New/Load Seed menu → SeedKeeper new + SeedKeeper load; Back
+  up (loaded seed) → SeedKeeper save; hamburger menu → SeedKeeper
+  maintenance hub. PIN pad reuses the child-number keypad pattern.
 - Unified sighash (§4.7): allow 0x21 in review, custom sign/verify branch
   for segwit ECDSA inputs, 166-vector host tests. Part of Phase 1 exit.
 
@@ -394,14 +401,20 @@ New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
   The powered-on-carried-phone concern is mitigated by the screensaver
   hiding the fingerprint and by Forget/power-off wiping (§4.5); an
   idle-auto-wipe timer remains a possible Nexus-only follow-up, not v1.
-- **D2 — Power-off: latch onto Forget/wipe (§4.5).** Add a `platform_power_off()`
-  hook and a power-off mode on the existing wipe-confirm screen; enter it
-  from a Wallet-options/Home "Power off" row and from long-press power.
-  On confirm: `psbt_clear()` + `multisig_clear()` + `wallet_wipe()`, then
-  `platform_power_off()` (scrub framebuffer, exit child → supervisor
-  wipe reboot). No new dialog system needed.
-- **D3 — NFC/SeedKeeper: resolved — required (Phase 1b).** Presented as an
-  alternative to the camera, wired into the existing flows (§4.6).
+  Settings (brightness, screensaver/session timeout) is optional much
+  later (§4.9); session-timeout semantics are deferred.
+- **D2 — Power-off: hamburger PowerOff page + long-press power (§4.5/§4.9).**
+  Add `platform_power_off()` and the PowerOff page; enter from the Home
+  hamburger menu's PowerOff row and from long-press (>=400 ms) of the
+  physical power button. On confirm: `psbt_clear()` + `multisig_clear()` +
+  `wallet_wipe()`, then `platform_power_off()` (scrub framebuffer, exit
+  child → supervisor wipe reboot). Short power press (<400 ms)
+  fast-forwards the screensaver idle counter to 0. Existing Forget seed
+  row stays as forget-only.
+- **D3 — NFC/SeedKeeper: resolved — required (Phase 1b).** New/Load Seed
+  menu hosts SeedKeeper new and load; Back up menu after loading the seed
+  gets SeedKeeper save; hamburger menu opens the SeedKeeper maintenance
+  hub (§4.6/§4.9).
 - **D4 — Coexistence:** separate `goldfish-nexus-bare-*` images alongside
   `kern-nexus-bare-*` in the new `goldfish-nexus` project; Kern images
   remain the default until Goldfish passes the same device verification.
@@ -417,29 +430,44 @@ New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
   platform files are additive — a `src/nexus5/` platform dir plus CMake —
   which is exactly the shape upstream's board/sim split invites).
 
-### 4.5 Power-off, lock and forget surfaces in Goldfish
+### 4.5 Power-off, lock and forget surfaces in Goldfish (revised §4.9)
 
-Goldfish has no lock/PIN concept. What exists today:
+Goldfish has no lock/PIN concept. Revised after the Task 0 simulator
+review:
 
+- **Home hamburger menu:** the Home top-right version string/Update tap is
+  replaced by a hamburger menu button.  Its entries:
+  - **PowerOff** → PowerOff page (below);
+  - **SeedKeeper** → SeedKeeper maintenance hub (§4.6);
+  - **AnalyzeDevice** — optional, much later (omitted/disabled until then);
+  - **Settings** — optional, much later (brightness, screensaver timeout,
+    session timeout, etc.; brightness panel already opens by top-edge drag;
+    session-timeout semantics to be decided when implemented).
+  The version/Update firmware screen is no longer the Home top-right
+  action; version/board-specific update can move under Settings/About
+  later.
+- **PowerOff page:** dedicated page (or power-off mode sharing the
+  `UI_WIPE_CONFIRM` builder) styled like Goldfish's confirm screens, with
+  Cancel and Power off.  On confirm: `psbt_clear()` + `multisig_clear()` +
+  `wallet_wipe()`, scrub, then `platform_power_off()` (Nexus: exit kern
+  child → supervisor wipe reboot).  Entry points: hamburger PowerOff and
+  physical power-button long press >=400 ms.
 - **Forget seed** (Wallet options → `UI_WIPE_CONFIRM`): "Forget seed?"
-  confirm screen showing the wallet fingerprint; `wipe_cb` runs
-  `psbt_clear()` + `multisig_clear()` + `wallet_wipe()` and returns Home.
-  This is the natural power-off latch: add a power-off mode to this
-  screen (title/buttons variant + a `platform_power_off()` hook called
-  after the clears), entered from a "Power off" row in Wallet options
-  and from Home, plus long-press of the physical power button in the
-  Nexus main loop (short press stays screensaver toggle, matching
-  Goldfish's tap-to-wake). Unplug on the RP2350 board corresponds to
+  confirm remains forget-only (`psbt_clear()` + `multisig_clear()` +
+  `wallet_wipe()` → Home).  Unplug on the RP2350 board corresponds to
   power-off + wipe-reboot on the phone.
-- **Screensaver** (1 min idle on Home/Wallet only): dims to 10% (or the
-  brightness setting if lower), hides the fingerprint, tap wakes without
-  pressing anything underneath. It is *not* a lock — the seed stays
-  loaded. Nexus adaptation must map the physical power button to it
-  (kern's main loop already polls `pm8941_pwrkey` by name).
-- **Update firmware → Restart** (`platform_reboot_to_bootloader`): only
-  reachable from Home with no seed loaded; on Nexus this maps to
-  reboot-to-fastboot via the existing BCB+IMEM path. Not a general
-  power-off path.
+- **Power button — short press <400 ms:** fast-forwards the screensaver idle
+  counter to 0, so the normal screensaver path engages immediately; tap
+  still dismisses it; no lock/wipe.  **Long press >=400 ms:** opens the
+  PowerOff page.  No short-press toggle/double-press lock semantics.
+- **Screensaver** (idle timeout, default 1 min on Home/Wallet only): dims to
+  10% (or the brightness setting if lower), hides the fingerprint, tap
+  wakes without pressing anything underneath.  It is *not* a lock — the
+  seed stays loaded.  Nexus main loop polls `pm8941_pwrkey` by name.
+- **Update firmware → Restart** (`platform_reboot_to_bootloader`): no longer
+  on Home top-right; board-specific update/restart can move under
+  Settings/About later.  On Nexus the reboot-to-fastboot path is BCB+IMEM
+  and only with no seed loaded; never a general power-off path.
 - Everything else wipes by construction: leaving flows calls
   `page_flow_wipe()`/`new_seed_wipe()`/`pass_wipe()`, screen transitions
   wipe freed LVGL memory (`lvgl_wipe_free` timer), camera buffers are
@@ -448,36 +476,43 @@ Goldfish has no lock/PIN concept. What exists today:
   other processes), provided the marker is armed (`wipe_arm()` after the
   Vol+ gate, as in kern).
 
-### 4.6 NFC / SeedKeeper integration sketch (required)
+### 4.6 NFC / SeedKeeper integration sketch (required, revised §4.9)
 
 Reuse kern-nexus's proven stack unchanged: framed BCM2079x transport
 (`/dev/bcm2079x`, `CONFIG_NFC` off), `kern/components/nfc` (NCI layer),
 `kern/components/seedkeeper` (applet protocol, secure channel, downgrade
 latch — plaintext-mode cards refused for PIN/secret ops by default).
+Cards are trusted by policy (kern design §11).
 
-- **Load (alternative "camera"):** Scan seed screen gains a Card/Camera
-  source toggle. Card path: prepare → tap card → PIN entry (numeric pad
-  patterned on Goldfish's BIP-85 child-number keypad; card PIN is 4–16
-  chars per `SEEDKEEPER_PIN_MIN/MAX`) → list mnemonic-type secrets →
-  export → `wallet_load()` from the entropy (kern's load flow derives
-  the mnemonic from the exported master-seed bytes and handles the
-  combined mnemonic+passphrase secret shape — reuse that decoding).
-  PIN-first, single presentation per operation, as in kern.
-- **Save (in the QR/backup display path):** Back up menu gains "Save to
-  card" next to Words/SeedQR/Word numbers/Hole punch, after the same
-  offline warning: label entry (default = seed fingerprint, mirroring
+- **New (New/Load Seed menu):** the renamed New/Load Seed menu gains
+  **SeedKeeper new**: generate a new 24-word seed via the trusted card
+  (card-side generation; export the temp secret, delete it from the card,
+  turn the 32-byte entropy into a BIP-39 mnemonic, review/load in RAM only,
+  no passphrase; nothing is kept on the card until the user saves it via
+  Back up → SeedKeeper).  Goldfish has no local RNG: this path uses the
+  card's generator, leaving dice/coins/draw paths unchanged; any device
+  entropy mixing would be an explicit future decision.
+- **Load (New/Load Seed menu):** **SeedKeeper load** row (no card/camera
+  toggle on Scan seed): tap card → PIN pad (patterned on the BIP-85
+  child-number keypad; card PIN 4–16 chars per `SEEDKEEPER_PIN_MIN/MAX`) →
+  list mnemonic-type secrets → export → derive mnemonic/entropy →
+  `wallet_load()` (reuse kern's load-flow decode, including combined
+  mnemonic+passphrase secret shape).  PIN-first, single presentation per
+  operation, as in kern.
+- **Save (Back up menu after loading the seed):** Wallet options → Back up
+  (`UI_BACKUP_OPTIONS`) gains a **SeedKeeper** row alongside Words /
+  SeedQR / Word numbers / Hole punch, available once a seed is loaded.
+  Flow: offline warning → label entry (default = seed fingerprint, mirroring
   kern's label step) → tap card → PIN → `seedkeeper_import_secret()`.
-  The QR display screens themselves stay camera-only; the card is the
-  alternative destination where Goldfish would otherwise show a QR.
-- **Maintenance (Wallet options):** "SeedKeeper card" row → hub screen:
-  card status/memory, Identify (authentikey fingerprint words via
-  `seedkeeper_sc_identify`), secret list with per-secret properties,
-  delete by id. All PIN-gated operations follow kern's
-  PIN-before-tap-prompt order.
-- Simulator/dev: PC/SC backend (`nfc_pcsc.c`) already exists in kern's
-  NFC component; wiring it into the Goldfish sim is optional follow-up.
-- Estimated addition: **1–2 weeks** on top of Phase 1 (mostly the three
-  new screens + PIN pad; the protocol stack links as-is).
+  The new-seed Seed ready backup menu need not offer it in v1.
+- **Maintenance (Home hamburger menu → SeedKeeper):** hub screen with card
+  status/memory, Identify (authentikey fingerprint words via
+  `seedkeeper_sc_identify`), secret list with per-secret properties, delete
+  by id.  All PIN-gated operations follow kern's PIN-before-tap-prompt order.
+- Simulator/dev: `card_backend.h` + `card_backend_sim.cpp` stand-in exists
+  (Task 0); PC/SC backend (`nfc_pcsc.c`) is optional follow-up.
+- Estimated addition: **1–2 weeks** on top of Phase 1 (mostly the new
+  screens + PIN pad; the protocol stack links as-is).
 
 ### 4.7 Unified sighash (0x21) — required, currently refused by Goldfish
 
@@ -612,6 +647,31 @@ Integration cost: ~2–4 days inside Phase 1 (CMake source lists, lv_conf
 merge, version generation, script adaptation) — the toolchain and script
 patterns already exist on both sides.
 
+### 4.9 UI revisions from Task 0 simulator review (2026-12-23)
+
+Decisions taken after exercising the Goldfish simulator; these supersede the
+earlier placements in §4.5/§4.6 and in Appendix A:
+
+1. **Home top-right hamburger menu** replaces the version-string firmware
+   upgrade tap (`build_home` currently opens `UI_UPDATE` from `FW_VERSION`).
+   Entries: **PowerOff**, **SeedKeeper** (maintenance hub),
+   **AnalyzeDevice** (optional, much later), **Settings** (optional, much
+   later: brightness, screensaver timeout, session timeout, etc.).  The
+   version string/tap and Update firmware screen are no longer the Home
+   top-right action.
+2. **Physical power button:** short press **<400 ms** fast-forwards the
+   screensaver idle counter to 0 (normal saver path, no lock/wipe); long
+   press **>=400 ms** opens the PowerOff page.  Replaces the earlier
+   screensaver-toggle/double-press-lock shape.
+3. **SeedKeeper save:** Back up menu (`UI_BACKUP_OPTIONS`) **after loading
+   the seed** gains a SeedKeeper row; flow as §4.6.
+4. **New/Load Seed menu:** Home `Create new seed` / `UI_NEW_SEED` title
+   `New seed` is renamed **New/Load Seed**.  Existing Dice rolls / Coin
+   flips / Draw words rows and Seed words 12|24 menu remain; add
+   **SeedKeeper new** and **SeedKeeper load** rows (§4.6).  Existing Home
+   `Scan` / `Enter words` shortcuts stay unless a later review moves them
+   into this menu.
+
 ### Capability delta vs. Kern (if Goldfish replaced it)
 
 Lost: taproot (key+script path), legacy/nested-segwit, miniscript,
@@ -677,15 +737,17 @@ manifests from day one.
 Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus`
 (or `goldfish-nexus`) to start the port:
 
-> **Task: bootstrap Goldfish (`../goldfish-nexus/goldfish`, commit
-> `ea64363`) as a separate project in `../goldfish-nexus` (borrowing
+> **Task: bootstrap Goldfish (upstream `ea64363`; full bare mirror at
+> `../goldfish-nexus/artifacts/downloads/goldfish.git`, project tree in
+> `../goldfish-nexus/firmware`) as a separate project (borrowing
 > platform code/knowledge from kern-nexus, with provenance recorded per
 > file) targeting the LG Nexus 5 as parallel bare images
 > (`goldfish-nexus-bare-<kind>-*.img`). Read
 > `../goldfish-nexus/docs/bootstrap.md` first (feasibility, phases 0–4;
-> decisions D1–D4 are taken: pure stateless/no PIN, power-off latches
-> onto the Forget/wipe confirm, NFC/SeedKeeper required per §4.6, unified
-> sighash required per §4.7). **Start with Task 0 (§5): populate the new
+> decisions D1–D4 are taken: pure stateless/no PIN, power-off via the
+> hamburger PowerOff page + long-press power, NFC/SeedKeeper required per
+> §4.6, unified sighash required per §4.7; UI revisions from sim review
+> are in §4.9). **Start with Task 0 (§5): populate the new
 > project enough that its own simulator builds and runs headlessly** —
 > project layout, pinned vendored deps, `scripts/build-sim.sh` +
 > `scripts/run-sim.sh`, run the scripted `SIM_SHOTS` flow and interactive
@@ -720,7 +782,9 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 >   (see `main_nexus5.c`), then if PID 1: `bare_init_setup()` +
 >   `bare_supervisor_start()`, `wipe_arm()` (`/sys/kernel/wipe/arm` after
 >   gate), `bsp_display_start()`, `ui_build()`, loop =
->   `lv_timer_handler()` + power-button poll → `ui_screensaver()` toggle.
+>   `lv_timer_handler()` + power-button poll: short press <400 ms
+>   fast-forwards screensaver idle counter to 0; long press >=400 ms opens
+>   the PowerOff page.
 > - Platform hooks (see `firmware/src/app/qrscan.h`, `ui.h`, `word_reader.h`):
 >   camera frames from `/tmp/kern/frame` shm seqlock (header in
 >   `components/camera/camd.c:1156`, reader pattern in
@@ -758,24 +822,34 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 > environment — expect dark frames; use sample QR images via the sim
 > camera path or printed charts for decode tests.
 >
-> **Power-off design (D2, decided):** Goldfish has no lock/PIN; the
-> latch point is `UI_WIPE_CONFIRM` ("Forget seed?" → `wipe_cb`:
-> `psbt_clear` + `multisig_clear` + `wallet_wipe` → Home in `ui.cpp`).
-> Add a `platform_power_off()` hook (sim: exit; Nexus: scrub framebuffer
-> + exit kern child → supervisor wipe reboot) and a power-off mode on
-> that confirm screen; enter from Wallet options/Home "Power off" rows
-> and from long-press of the physical power button in the Nexus main
-> loop (short press = screensaver toggle via `ui_screensaver()`).
+> **UI revisions from sim review (report §4.9, decided):** Home top-right
+> version/Update tap becomes a **hamburger menu** with PowerOff, SeedKeeper,
+> AnalyzeDevice (optional, much later), Settings (optional, much later:
+> brightness, screensaver timeout, session timeout, etc.).  Power button:
+> short press <400 ms fast-forwards screensaver idle counter to 0; long
+> press >=400 ms opens PowerOff page.  SeedKeeper save lives in Backup menu
+> after loading the seed.  New Seed menu is renamed **New/Load Seed** and
+> hosts SeedKeeper new and load rows.
+>
+> **Power-off design (D2, decided):** Goldfish has no lock/PIN; add a
+> PowerOff page (can share the `UI_WIPE_CONFIRM` builder/warning style)
+> reachable from hamburger PowerOff and long-press power >=400 ms.  On
+> confirm: `psbt_clear` + `multisig_clear` + `wallet_wipe`, scrub, then
+> `platform_power_off()` (sim: exit; Nexus: scrub framebuffer + exit kern
+> child → supervisor wipe reboot).  Existing Forget seed row in Wallet
+> options stays forget-only.
 >
 > **NFC/SeedKeeper (required, Phase 1b):** reuse kern-nexus's stack
 > unchanged (`kern/components/nfc`, `kern/components/seedkeeper`,
 > framed `/dev/bcm2079x` transport, secure channel default-on with
-> downgrade latch, PIN-first single presentation). Wire as: alternative
-> source next to the camera on Scan seed (card → PIN pad patterned on
-> the BIP-85 child keypad → pick mnemonic secret → export →
-> `wallet_load`); "Save to card" in the Back up menu after the offline
-> warning (label defaults to seed fingerprint); "SeedKeeper card"
-> maintenance row in Wallet options (status/memory/identify/list/delete).
+> downgrade latch, PIN-first single presentation). Wire as: **New/Load Seed**
+> menu → SeedKeeper new (trusted card generation: temp export/delete,
+> 24-word review/load, no passphrase) and SeedKeeper load (card → PIN pad
+> patterned on the BIP-85 child keypad → pick mnemonic secret → export →
+> `wallet_load`); **Back up** menu after loading the seed → SeedKeeper save
+> (offline warning, label defaults to seed fingerprint, tap card, PIN,
+> import); **hamburger menu → SeedKeeper** maintenance hub
+> (status/memory/identify/list/delete).
 >
 > Keep Goldfish's security invariants intact (nothing written to flash
 > by the app, review rules, no RNG introduction). BBQr input is assumed

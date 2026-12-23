@@ -59,13 +59,17 @@ exercise its own simulator before any Nexus/device work.
 ## Gaps found / still open before or during the port
 
 1. **Power-off flow not implemented yet**: only the `platform_power_off()`
-   stub and declaration exist.  Still to do: power-off mode/row on
-   `UI_WIPE_CONFIRM`, Wallet options/Home "Power off" entry, physical
-   power-button short/long-press handling in the Nexus main loop, and
-   board/web target definitions before anything calls the hook.
+   stub and declaration exist.  Revised plan (§4.9): PowerOff page reachable
+   from the new Home top-right hamburger menu's PowerOff row and from
+   power-button long press >=400 ms; short press <400 ms fast-forwards the
+   screensaver idle counter to 0.  Existing Forget seed row stays
+   forget-only; board/web target definitions must be added before calling
+   the hook.
 2. **NFC/SeedKeeper UI and real stack not wired**: `card_backend.h` and the
-   sim mock exist, but no Scan-seed card source, Save-to-card, PIN pad or
-   maintenance screen calls them; kern's `components/nfc` +
+   sim mock exist, but no screens call them yet.  Revised placements
+   (§4.9): New/Load Seed menu → SeedKeeper new + SeedKeeper load; Back up
+   menu after loading the seed → SeedKeeper save; hamburger menu →
+   SeedKeeper maintenance hub.  Kern's `components/nfc` +
    `components/seedkeeper` are not linked yet; simulator PC/SC backend not
    wired.
 3. **Unified sighash not transplanted**: `psbt_review.cpp` still refuses any
@@ -73,9 +77,9 @@ exercise its own simulator before any Nexus/device work.
    only, and post-sign verification hardcodes ALL.  The 166-vector host
    runner and review `UNIFIED|ALL` chip remain Phase 1 work (§4.7).
 4. **Physical input model**: the simulator has no power button; Goldfish's
-   screensaver exists but the Nexus mapping (short press = screensaver
-   toggle, long press = power-off/wipe confirm) still needs the Phase 1
-   main loop.
+   screensaver exists but the Nexus mapping (short press <400 ms =
+   fast-forward screensaver idle counter to 0, long press >=400 ms =
+   PowerOff page) still needs the Phase 1 main loop.
 5. **Unity test framework is not hash-pinned**: first `pio test` fetches
    `throwtheswitch/Unity@^2.6.1` from the PlatformIO registry into the
    target's `artifacts/deps/pio-libdeps`.  Add a pinned Unity archive to
@@ -96,3 +100,8 @@ exercise its own simulator before any Nexus/device work.
 10. **E2E requirements are not hash-pinned**: `firmware/e2e/requirements.txt`
     is upstream's version list installed into `artifacts/deps/e2e-venv`;
     add `--require-hashes` pins if reproducibility is needed there.
+11. **Revised UI entries not implemented yet**: Home still shows the
+    version-string tap opening Update firmware; no hamburger menu
+    (PowerOff, SeedKeeper, AnalyzeDevice/Settings deferred), New seed is
+    not yet renamed New/Load Seed with SeedKeeper rows, and Back up has no
+    SeedKeeper row yet.  These are Phase 1/1b work per §4.9.
