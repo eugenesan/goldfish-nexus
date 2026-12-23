@@ -1,0 +1,20 @@
+# Build outputs, dependency builds and test artifacts belong under the
+# selected target root (GOLDFISH_NEXUS_TMP, default /tmp/goldfish-nexus) or
+# under a project-local .gf-build/ directory; never loose in the checkout.
+/build/
+/.gf-build/
+*.o
+*.a
+*.so
+*.pyc
+__pycache__/
+.pytest_cache/
+
+# Upstream Goldfish reference checkout pinned at ea64363 (not part of this
+# project's history). Populated project sources live in firmware/.
+/goldfish/
+
+# Pinned third-party downloads and generated artifacts live under artifacts/;
+# keep them out of git except the README describing the directory.
+/artifacts/*
+!/artifacts/README.md
