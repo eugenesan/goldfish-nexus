@@ -34,8 +34,11 @@
   firmware-split`.  Local modifications and port commits stay on our side;
   conflicts occur only where both sides changed the same lines.  This is
   the built-in `git subtree` equivalent of a filtered fork; `git filter-repo
-  --path firmware` could produce a filtered repo with the same paths but is
-  not installed here and would need an external tool/filtered mirror.
+  --path firmware` could produce a filtered repo preserving `firmware/`
+  paths (natural `git log`/`blame` and literal rebase) but is not installed
+  here and would need an external tool/filtered mirror.  Subtree split
+  commits keep upstream paths stripped at the root, so use the bare mirror
+  or a temporary worktree for upstream path-level history/blame.
 - Upstream `docs/screens/` PNGs are part of the imported tree; project-generated
   screenshots are emitted as PPM under the target root's `artifacts/build/`.
 
