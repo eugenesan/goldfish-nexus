@@ -828,16 +828,15 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 > decisions D1–D4 are taken: pure stateless/no PIN, power-off via the
 > hamburger PowerOff page + long-press power, NFC/SeedKeeper required per
 > §4.6, unified sighash required per §4.7; UI revisions from sim review
-> are in §4.9). **Start with Task 0 (§5): populate the new
-> project enough that its own simulator builds and runs headlessly** —
-> project layout, pinned vendored deps, `scripts/build-sim.sh` +
-> `scripts/run-sim.sh`, run the scripted `SIM_SHOTS` flow and interactive
-> `SIM_CONTROL=1` driver, add sim-side stubs for `platform_power_off()`
-> and a SeedKeeper card/NFC stand-in so power-off and card screens can be
-> exercised before the device port, and record a gap list of anything the
-> plan forgot. Then Phase 0 (host baseline), Phase 1 (scaled-logical-UI
-> milestone) and the Phase 1b NFC sketch; stop and report before Phase 2
-> UI adaptation.
+> are in §4.9). **Task 0 and Phase 0 host baseline are complete** (the
+> project builds its own simulator, tests/e2e pass; see
+> `docs/task0-report.md` and `git log`). **Start with Phase 1a (§5):
+> port kern-nexus's SeedKeeper + NFC C stack into the simulator** (pinned
+> mbedTLS 3.6.7 or the no-mbedTLS wrapper patch, PC/SC backend with the
+> CCID reader on demand, plus a mock/virtual SeedKeeper card backend for
+> headless UI/e2e), then Phase 1 (scaled-logical-UI milestone including
+> §4.9 UI revisions), Phase 1b SeedKeeper UI wiring and unified sighash;
+> stop and report before Phase 2 UI adaptation.
 >
 > **Hard rules (kern-nexus `AGENTS.md`):** Nexus 5 ARMv7-A hard-float static
 > binary; kernels from shared `../linux` (`KERNEL_TREE`), branches
@@ -848,8 +847,8 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 > on target; start kern only from complete power-off, USB disconnected
 > (dev loop: device in fastboot, use `scripts/dev/reboot-fastboot.sh`);
 > generated output only under `<target>/artifacts/{build,deps,tests}`
-> (`KERN_NEXUS_TMP`, default `/tmp/kern-nexus`), downloads cached in
-> `artifacts/downloads/` with pinned SHA-256; push only when told.
+> (`GOLDFISH_NEXUS_TMP`, default `/tmp/goldfish-nexus`), downloads cached
+> in `artifacts/downloads/` with pinned SHA-256; push only when told.
 >
 > **Architecture to build:**
 > - New `components/goldfish/` CMake target modeled on
