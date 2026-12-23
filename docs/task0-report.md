@@ -71,7 +71,8 @@ exercise its own simulator before any Nexus/device work.
    menu after loading the seed → SeedKeeper save; hamburger menu →
    SeedKeeper maintenance hub.  Kern's `components/nfc` +
    `components/seedkeeper` are not linked yet; simulator PC/SC backend not
-   wired.
+   wired.  Phase 1a of `docs/bootstrap.md` adds the simulator port of
+   kern's SeedKeeper stack + PC/SC + mock card before device UI work.
 3. **Unified sighash not transplanted**: `psbt_review.cpp` still refuses any
    sighash other than ALL at the gate, signing goes through libwally ALL
    only, and post-sign verification hardcodes ALL.  The 166-vector host

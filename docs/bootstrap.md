@@ -28,6 +28,9 @@ hamburger menu (PowerOff, SeedKeeper, optional AnalyzeDevice/Settings);
 power button short press <400 ms fast-forwards the screensaver counter to
 0, long press >=400 ms opens PowerOff; SeedKeeper save lives in Back up
 after loading the seed; New/Load Seed menu hosts SeedKeeper new and load.
+**Simulator NFC/SeedKeeper support** is ported from kern-nexus before
+device UI work (§5 phase 1a) so card screens can be iterated on the host
+(PC/SC backend + mock/virtual card backend).
 
 Goldfish's architecture is unusually portable: the whole signer (UI + logic,
 ~11k lines excluding the simulator's stb_image) lives in `firmware/src/app`
@@ -331,6 +334,67 @@ filed in `docs/`.
   libwally `f7b0a15` amalgamation, quirc as-is.
 - Exit criteria: green host tests on this machine; dependency hashes recorded.
 
+### Phase 1a — Simulator NFC/SeedKeeper harness (≈2–3 days, do before device UI work)
+
+Goal: run the real SeedKeeper protocol stack and Goldfish card UI in the
+host simulator so NFC/SeedKeeper screens can be iterated quickly without
+the phone.  Kern already has the reusable pieces; do not invent a second
+applet implementation.
+
+- **Port from kern-nexus** (`kern` submodule commit `5a0f6cc`), recording
+  source commit and deviations in `docs/provenance.md` / per-component
+  README:
+  - `kern/components/seedkeeper/seedkeeper.c|h` +
+    `seedkeeper_transport.h` — applet protocol, secure channel
+    (`SEEDKEEPER_SECURE_CHANNEL=1`), BIP39 Masterseed pack/unpack,
+    authentikey/fingerprint checks, status-word descriptions, plaintext
+    refusal policy.
+  - `kern/components/nfc/nfc.c|h` + `nfc_backend.h` — reader dispatcher.
+  - `kern/components/nfc/nfc_pcsc.c` — host PC/SC backend (libpcsclite +
+    pcscd; enumerates all readers, `wait_card`/`reactivate`/`transmit`/
+    `cancel`), compiled with `KERN_NFC_BACKEND_PCSC=1`.
+- **Host support pieces**:
+  - Add pinned mbedTLS 3.6.7 archive to `artifacts/downloads/` and a
+    host-static build step in `scripts/build-deps.sh` (same tarball/hash
+    as kern-nexus; secure channel needs SHA-256, AES-CBC, HMAC/MD).
+  - Tiny `esp_log.h`/`esp_random.h` host shims (as kern's simulator has,
+    or `#if defined(ESP_PLATFORM)` guards) and a minimal
+    `kern_ecdh_raw_x` shim using Goldfish's pinned libwally secp256k1
+    (copy the small helper from kern `kern_wally.c`, not the allocator
+    policy wrapper).
+  - PlatformIO sim build: include the C stack with
+    `SEEDKEEPER_SECURE_CHANNEL=1`; keep a null-backend build (card
+    operations fail cleanly "NFC device unavailable") and an optional
+    PC/SC build (`scripts/build-sim.sh --pcsc`, libpcsclite-dev at build
+    time, pcscd + reader/card at run time).
+  - **Mock/virtual card backend (recommended in addition to PC/SC):**
+    implement `kern_nfc_reader_ops_t` (or a transport) with an in-process
+    virtual SeedKeeper applet (PIN `1234`, preloaded 12-word secret,
+    generate/import/export/list/delete, secure-channel responses) so
+    headless `SIM_SHOTS`/e2e and UI iteration need no reader/card; replace
+    or retire the Task 0 high-level `card_backend_sim.cpp` when the UI
+    binds directly to `kern_seedkeeper_t`.  PC/SC remains the path for
+    testing against a real card.
+  - Port kern's SeedKeeper host tests (mock transport; currently
+    `SEEDKEEPER_SECURE_CHANNEL=0`, mbedTLS-only) into Goldfish's host test
+    runner and add a secure-channel test; keep plaintext refused for
+    PIN/secret operations.
+- **UI binding**: Goldfish's New/Load Seed, Back up and hamburger
+  SeedKeeper screens call the kern `kern_seedkeeper_*` API through the NFC
+  dispatcher; reuse kern's PIN-first single-presentation flow and secure
+  channel/downgrade latch; UI is written with Goldfish widgets
+  (`topbar`, `list_row`, `btn_primary`, child-number keypad pattern), not
+  by copying kern's LVGL pages.
+- **Verification**: `scripts/run-tests.sh` includes SeedKeeper tests;
+  `scripts/build-sim.sh` builds with null and PC/SC backends; simulated
+  card flows work headlessly via `SIM_CONTROL`/screenshots; `pcsc_scan`
+  / real card reader test on a host where a CCID reader is attached.
+  Current host note (2026-12-23): `libpcsclite-dev` 2.4.1 and `pcscd`
+  are installed, but no CCID reader is currently attached
+  (`lsusb` shows only FT232/Bluetooth/hubs) — so PC/SC compile and
+  null/mock paths can be verified here; live card-through-simulator
+  needs a reader/card attached.
+
 ### Phase 1 — Nexus platform layer (≈1–2 weeks)
 New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
 `components/nexus5/CMakeLists.txt`):
@@ -362,10 +426,11 @@ New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
   scaled into the panel (fast path) — type words, scan SeedQR, sign a
   testnet PSBT from a camera photo feed or live camera; revised UI entry
   points (§4.9) in place.
-- Phase 1b (NFC/SeedKeeper, §4.6/§4.9): link kern's NFC + SeedKeeper C
-  components; New/Load Seed menu → SeedKeeper new + SeedKeeper load; Back
-  up (loaded seed) → SeedKeeper save; hamburger menu → SeedKeeper
-  maintenance hub. PIN pad reuses the child-number keypad pattern.
+- Phase 1b (NFC/SeedKeeper, §4.6/§4.9): uses the C stack already linked
+  in the simulator in Phase 1a; New/Load Seed menu → SeedKeeper new +
+  SeedKeeper load; Back up (loaded seed) → SeedKeeper save; hamburger menu
+  → SeedKeeper maintenance hub. PIN pad reuses the child-number keypad
+  pattern.
 - Unified sighash (§4.7): allow 0x21 in review, custom sign/verify branch
   for segwit ECDSA inputs, 166-vector host tests. Part of Phase 1 exit.
 
@@ -838,6 +903,16 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 > `platform_power_off()` (sim: exit; Nexus: scrub framebuffer + exit kern
 > child → supervisor wipe reboot).  Existing Forget seed row in Wallet
 > options stays forget-only.
+>
+> **Simulator NFC/SeedKeeper (Phase 1a, before device UI work):** port
+> kern-nexus's `components/seedkeeper` + `components/nfc` C stack into the
+> goldfish-nexus simulator, with pinned host mbedTLS 3.6.7, tiny esp_log/
+> esp_random shims and a minimal `kern_ecdh_raw_x` helper; build with null
+> backend, optional `--pcsc` (`KERN_NFC_BACKEND_PCSC=1` + libpcsclite) and
+> a mock/virtual SeedKeeper card backend for headless UI/e2e iteration;
+> keep `SEEDKEEPER_SECURE_CHANNEL=1` and port kern's SeedKeeper host tests.
+> Current host has libpcsclite-dev/pcscd but no CCID reader attached, so
+> live PC/SC card test needs a reader/card.
 >
 > **NFC/SeedKeeper (required, Phase 1b):** reuse kern-nexus's stack
 > unchanged (`kern/components/nfc`, `kern/components/seedkeeper`,
