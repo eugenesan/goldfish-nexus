@@ -11,9 +11,11 @@ source "$ROOT/scripts/env.sh"
 
 CLEAN=0
 PIO_EXTRA=()
+PCSC=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --clean) CLEAN=1 ;;
+        --pcsc) PCSC=1 ;;
         -h|--help)
             awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"
             exit 0 ;;
@@ -21,13 +23,17 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+if [ "$PCSC" = "1" ]; then
+    export GOLDFISH_NEXUS_PCSC=1
+fi
 
 if [ "$CLEAN" = "1" ]; then
     gf_clean_generated_roots
 fi
 
 if [ ! -e "$GOLDFISH_NEXUS_LVGL_DIR/lvgl.h" ] || \
-   [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ]; then
+   [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ] || \
+   [ ! -e "$GOLDFISH_NEXUS_MBEDTLS_HOST/lib/libmbedcrypto.a" ]; then
     bash "$ROOT/scripts/build-deps.sh"
 fi
 

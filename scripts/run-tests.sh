@@ -8,7 +8,8 @@ cd "$ROOT"
 source "$ROOT/scripts/env.sh"
 
 if [ ! -e "$GOLDFISH_NEXUS_LVGL_DIR/lvgl.h" ] || \
-   [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ]; then
+   [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ] || \
+   [ ! -e "$GOLDFISH_NEXUS_MBEDTLS_HOST/lib/libmbedcrypto.a" ]; then
     bash "$ROOT/scripts/build-deps.sh"
 fi
 
@@ -22,6 +23,15 @@ else
     bash "$ROOT/scripts/setup-pio.sh" >&2
     PIO="$GOLDFISH_NEXUS_PIO_VENV/bin/pio"
 fi
+
+# SeedKeeper host tests (kern-nexus port): mbedTLS-only mock transport suite.
+# The secure-channel suite runs under PlatformIO below (it links libwally).
+echo "Running SeedKeeper applet/flow host tests..."
+make -C "$ROOT/components/seedkeeper/test" \
+    GOLDFISH_NEXUS_TMP="$GOLDFISH_NEXUS_TMP" \
+    GOLDFISH_NEXUS_DEPS="$GOLDFISH_NEXUS_DEPS" \
+    GOLDFISH_NEXUS_TESTS="$GOLDFISH_NEXUS_TESTS" \
+    MBEDTLS_HOST_ROOT="$GOLDFISH_NEXUS_MBEDTLS_HOST" test
 
 export PLATFORMIO_BUILD_DIR="$GOLDFISH_NEXUS_PIO_BUILD"
 export PLATFORMIO_LIBDEPS_DIR="$GOLDFISH_NEXUS_PIO_LIBDEPS"
