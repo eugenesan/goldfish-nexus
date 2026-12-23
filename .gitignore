@@ -10,10 +10,6 @@
 __pycache__/
 .pytest_cache/
 
-# Upstream Goldfish reference checkout pinned at ea64363 (not part of this
-# project's history). Populated project sources live in firmware/.
-/goldfish/
-
 # Pinned third-party downloads and generated artifacts live under artifacts/;
 # keep them out of git except the README describing the directory.
 /artifacts/*

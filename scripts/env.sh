@@ -37,6 +37,13 @@ done
 GOLDFISH_NEXUS_DOWNLOADS="${GOLDFISH_NEXUS_DOWNLOADS:-$ROOT/artifacts/downloads}"
 GOLDFISH_NEXUS_DOWNLOADS="$(realpath -m -- "$GOLDFISH_NEXUS_DOWNLOADS")"
 
+# Full upstream Goldfish reference lives as a bare mirror in the persistent
+# downloads cache (never as a working clone in the checkout); temporary
+# worktrees are spawned on demand under /tmp.
+GF_UPSTREAM_URL="${GF_UPSTREAM_URL:-https://github.com/getAlby/goldfish.git}"
+GF_UPSTREAM_BARE="${GF_UPSTREAM_BARE:-$GOLDFISH_NEXUS_DOWNLOADS/goldfish.git}"
+GF_UPSTREAM_BARE="$(realpath -m -- "$GF_UPSTREAM_BARE")"
+
 # Pinned dependency versions / hashes.  LVGL's hash matches the upstream
 # firmware/toolchain.sha256 entry; libwally-core is the f7b0a15 commit
 # upstream pins in firmware/platformio.ini, fetched as a hash-pinned archive
@@ -62,7 +69,7 @@ GOLDFISH_NEXUS_PIO_LIBDEPS="${GOLDFISH_NEXUS_PIO_LIBDEPS:-$GOLDFISH_NEXUS_DEPS/p
 
 export ROOT GOLDFISH_NEXUS_TMP GOLDFISH_NEXUS_ARTIFACTS \
     GOLDFISH_NEXUS_BUILD GOLDFISH_NEXUS_DEPS GOLDFISH_NEXUS_TESTS \
-    GOLDFISH_NEXUS_DOWNLOADS \
+    GOLDFISH_NEXUS_DOWNLOADS GF_UPSTREAM_URL GF_UPSTREAM_BARE \
     GF_LVGL_VERSION GF_LVGL_COMMIT GF_LVGL_TARBALL GF_LVGL_SHA256 \
     GF_LIBWALLY_COMMIT GF_LIBWALLY_TARBALL GF_LIBWALLY_SHA256 \
     GF_SECP_COMMIT GF_SECP_TARBALL GF_SECP_SHA256 \
@@ -101,4 +108,19 @@ gf_clean_generated_roots() {
     done
     mkdir -p "$GOLDFISH_NEXUS_BUILD" "$GOLDFISH_NEXUS_DEPS" "$GOLDFISH_NEXUS_TESTS" \
         "$GOLDFISH_NEXUS_GENERATED_INCLUDE"
+}
+
+# Ensure the full upstream bare mirror exists (clone on first use).
+gf_upstream_ensure_bare() {
+    if [ ! -d "$GF_UPSTREAM_BARE" ]; then
+        echo "upstream: cloning bare mirror $GF_UPSTREAM_URL -> $GF_UPSTREAM_BARE" >&2
+        mkdir -p "$(dirname "$GF_UPSTREAM_BARE")"
+        git clone --quiet --mirror "$GF_UPSTREAM_URL" "$GF_UPSTREAM_BARE"
+    fi
+}
+
+# Refresh the bare mirror from upstream origin.
+gf_upstream_fetch() {
+    gf_upstream_ensure_bare
+    git -C "$GF_UPSTREAM_BARE" fetch --quiet --prune origin
 }

@@ -213,7 +213,7 @@ exceptions/RTTI in practice (no `throw`/`new` in logic paths; one
   release is fixed"), PR-only master with green CI.
 
 Host validation for this assessment (2026-12-23): created the pinned
-PlatformIO venv from `goldfish/.github/requirements/platformio.txt`
+PlatformIO venv from `requirements/platformio.txt` (copied from upstream `.github/requirements/platformio.txt`)
 (hash-checked) and ran `pio test -e test` in `firmware/` against
 `ea64363` — **all 170 test cases passed** (14 suites: address, amount,
 bip85, entropy_check, multisig, page_reader, psbt, qrscan, seed_create,
@@ -288,7 +288,7 @@ the host at 240×320, fast and repeatably.
 
 Scope:
 - Establish the project layout inside `../goldfish-nexus` (separate from
-  the upstream `goldfish/` reference clone): app sources populated from
+  the upstream Goldfish bare mirror): app sources populated from
   the `ea64363` snapshot with license/provenance notes, a `scripts/`
   directory modeled on kern-nexus's target roots (`KERN_NEXUS_TMP`,
   `artifacts/{build,deps,tests}`, `artifacts/downloads/`), and the pinned
@@ -748,7 +748,7 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 >
 > **Verification:** host first — Task 0 sim build + headless scripted
 > screenshots (`SIM_SHOTS`), then `pio test -e test` in the pinned venv
-> (`../goldfish-nexus/goldfish/.github/requirements/platformio.txt`), plus
+> (`requirements/platformio.txt`, copied from upstream), plus
 > `scripts/run-tests.sh` for kern regressions; then device: boot timing
 > milestones in UART log (PID 1 → fb0 → framebuffer cleared → supervisor
 > forked → commit), `verify` shell command, screen-grab screenshots per
@@ -801,7 +801,7 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 ## Verification note (host baseline)
 
 2026-12-23: PlatformIO pinned venv from
-`goldfish/.github/requirements/platformio.txt` (hash-checked pip install),
+`requirements/platformio.txt` (hash-checked pip install),
 then `pio test -e test` in `firmware/` against `ea64363`:
 **170 test cases, 170 succeeded** (14 suites, ~82 s). Full log was captured
 in the session (`/tmp/opencode/gf/pio-test.log` at the time of writing).

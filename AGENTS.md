@@ -6,11 +6,14 @@ open gap list) and `docs/provenance.md` (upstream snapshot + deviations).
 
 Project shape: `goldfish-nexus` is a **separate project** borrowing code and
 knowledge from kern-nexus, targeting the LG Nexus 5 as parallel bare images.
-`firmware/` is populated from upstream Goldfish `ea64363` (vendored snapshot);
-`goldfish/` is an ignored reference clone. `vendor/goldfish` tracks upstream
-`firmware/` at the same path; pull upstream updates with
-`scripts/sync-upstream.sh --merge` and keep local changes in small topic
-commits. Record every deviation from upstream in `docs/provenance.md`.
+`firmware/` carries the upstream Goldfish `firmware/` history via standard
+`git subtree` (base `ea64363`), with our local changes as normal commits on
+top.  The full upstream repo lives only as a bare mirror at
+`artifacts/downloads/goldfish.git`; use `scripts/goldfish-worktree.sh [ref]`
+for a temporary `/tmp` worktree when you need the full tree.  Pull upstream
+updates with `scripts/sync-upstream.sh [--fetch]` (subtree split + subtree
+pull) and keep local changes in small topic commits.  Record every deviation
+from upstream in `docs/provenance.md`.
 
 Hard rules:
 

@@ -1,84 +1,73 @@
 #!/usr/bin/env bash
-# Import a newer upstream Goldfish firmware snapshot as vendor/goldfish and
-# optionally merge it into the current branch.
+# Merge a newer upstream Goldfish firmware/ snapshot using git subtree.
 #
-#   bash scripts/sync-upstream.sh [--merge] [upstream-ref]
+#   bash scripts/sync-upstream.sh [--fetch] [--ref <ref>]
 #
-# Default upstream-ref: refs/remotes/upstream/master.
-# Refresh that ref first, for example:
-#   git fetch upstream master:refs/remotes/upstream/master
-# or from the local reference clone:
-#   git -C goldfish fetch origin master
-#   git fetch ./goldfish master:refs/remotes/upstream/master
+# The full upstream repo is kept as a bare mirror at
+# artifacts/downloads/goldfish.git (never a working clone in the checkout).
+# Each sync spawns a temporary worktree under /tmp, runs
+#   git subtree split --prefix=firmware
+# on the upstream ref to get the upstream firmware/ history, then updates
+# firmware/ with
+#   git subtree pull --prefix=firmware <bare> firmware-split
+# Local modifications in firmware/ remain on our side; conflicts occur only
+# where both sides changed the same lines.
 #
-# vendor/goldfish holds only the upstream firmware/ subtree at the same path
-# as our tree.  The first sync was merged with `-s ours` so that future
-# merges are ordinary 3-way merges against the previous upstream snapshot:
-# local goldfish-nexus deviations/port commits are "ours", upstream changes
-# are "theirs", and conflicts only occur where both touched the same lines.
+# --fetch refreshes the bare mirror from upstream origin first.
+# --ref selects an upstream ref in the bare mirror (default: master).
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+source "$ROOT/scripts/env.sh"
 
-MERGE=0
-REF=""
+FETCH=0
+REF="master"
 while [ $# -gt 0 ]; do
     case "$1" in
-        --merge) MERGE=1 ;;
+        --fetch) FETCH=1 ;;
+        --ref)
+            shift
+            [ -n "${1:-}" ] || { echo "sync-upstream: --ref wants a ref" >&2; exit 2; }
+            REF="$1" ;;
         -h|--help)
             awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"
             exit 0 ;;
-        -*)
-            echo "sync-upstream: unknown argument '$1'" >&2; exit 2 ;;
         *)
-            if [ -n "$REF" ]; then echo "sync-upstream: too many arguments" >&2; exit 2; fi
-            REF="$1" ;;
+            echo "sync-upstream: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
 done
-REF="${REF:-refs/remotes/upstream/master}"
 
-if ! git rev-parse --verify "$REF^{commit}" >/dev/null 2>&1; then
-    echo "sync-upstream: ref '$REF' not found; fetch upstream first (see header)" >&2
+if [ -n "$(git status --porcelain)" ]; then
+    echo "sync-upstream: working tree is dirty; commit/stash first" >&2
     exit 1
 fi
-up_commit="$(git rev-parse "$REF^{commit}")"
-fw_tree="$(git rev-parse "$up_commit:firmware")"
 
-if git show-ref --verify --quiet refs/heads/vendor/goldfish; then
-    cur_tree="$(git rev-parse vendor/goldfish:firmware)"
-    if [ "$cur_tree" = "$fw_tree" ]; then
-        echo "sync-upstream: vendor/goldfish already has $REF (${up_commit:0:7})"
-        exit 0
-    fi
-    parent="$(git rev-parse vendor/goldfish)"
+if [ "$FETCH" = "1" ]; then
+    gf_upstream_fetch
 else
-    parent=""
+    gf_upstream_ensure_bare
 fi
 
-tmpidx="$(mktemp)"
-trap 'rm -f "$tmpidx"' EXIT
-GIT_INDEX_FILE="$tmpidx" git read-tree --empty
-GIT_INDEX_FILE="$tmpidx" git read-tree --prefix=firmware/ "$fw_tree"
-root_tree="$(GIT_INDEX_FILE="$tmpidx" git write-tree)"
+wt="$(mktemp -d "${TMPDIR:-/tmp}/goldfish-upstream.XXXXXX")"
+cleanup() {
+    git --git-dir="$GF_UPSTREAM_BARE" worktree remove --force "$wt" >/dev/null 2>&1 || true
+    rm -rf -- "$wt"
+}
+trap cleanup EXIT
 
-subj="$(git log -1 --format=%s "$up_commit")"
-msg="$(printf 'vendor: goldfish %s (upstream firmware subtree)\n\nSource: https://github.com/getAlby/goldfish.git\nUpstream commit: %s\nUpstream subject: %s\n' "${up_commit:0:7}" "$up_commit" "$subj")"
-if [ -n "$parent" ]; then
-    vendor_commit="$(printf '%s\n' "$msg" | git commit-tree "$root_tree" -p "$parent")"
-else
-    vendor_commit="$(printf '%s\n' "$msg" | git commit-tree "$root_tree")"
+git --git-dir="$GF_UPSTREAM_BARE" worktree add --quiet --detach "$wt" "$REF"
+up_commit="$(git -C "$wt" rev-parse HEAD)"
+split="$(git -C "$wt" subtree split --prefix=firmware HEAD 2>/dev/null)"
+cleanup
+trap - EXIT
+if [ -z "$split" ]; then
+    echo "sync-upstream: git subtree split produced no commit" >&2
+    exit 1
 fi
-git branch -f vendor/goldfish "$vendor_commit"
-echo "sync-upstream: vendor/goldfish -> ${vendor_commit:0:7} (upstream ${up_commit:0:7})"
 
-if [ "$MERGE" = "1" ]; then
-    if [ -n "$(git status --porcelain)" ]; then
-        echo "sync-upstream: working tree is dirty; commit/stash before --merge" >&2
-        exit 1
-    fi
-    git merge --no-edit vendor/goldfish
-    echo "sync-upstream: merged vendor/goldfish into $(git branch --show-current)"
-else
-    echo "sync-upstream: inspect with 'git diff HEAD vendor/goldfish' then 'git merge vendor/goldfish'"
-fi
+git --git-dir="$GF_UPSTREAM_BARE" update-ref refs/heads/firmware-split "$split"
+echo "sync-upstream: upstream $REF=$up_commit -> firmware split ${split:0:7}"
+git subtree pull --prefix=firmware "$GF_UPSTREAM_BARE" firmware-split \
+    -m "Merge upstream Goldfish firmware ${up_commit:0:7}"
+echo "sync-upstream: merged into $(git branch --show-current)"

@@ -21,12 +21,15 @@ simulator headlessly:
 - `scripts/` — target-root helpers, pinned dependency fetcher, PlatformIO
   wrappers for the sim, unit tests and e2e tests.
 - `artifacts/downloads/` — persistent SHA-256-pinned source archives
-  (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`).
-- `goldfish/` — local upstream reference clone at `ea64363` (ignored by git).
-- Upstream updates: `vendor/goldfish` holds the upstream `firmware/` tree at
-  the same path, base commit `35f8a7a` (`ea64363`); fetch a newer upstream
-  ref and run `bash scripts/sync-upstream.sh --merge` to import and merge it
-  with a normal 3-way merge against the previous snapshot.
+  (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`) and the
+  full upstream bare mirror `goldfish.git` (ignored by git).
+- Upstream updates use standard `git subtree`: `firmware/` carries the
+  upstream `firmware/` history (imported with `git subtree split
+  --prefix=firmware` + `git subtree add`); run `bash scripts/sync-upstream.sh
+  [--fetch]` to split a newer upstream ref via a temporary `/tmp` worktree
+  and `git subtree pull --prefix=firmware` it into our modified `firmware/`.
+  `bash scripts/goldfish-worktree.sh [ref]` spawns a temporary full-upstream
+  worktree under `/tmp` on demand; `--remove DIR` removes it.
 
 No Nexus device binary exists yet: Task 0 deliberately keeps PlatformIO for
 the host simulator/tests while the Nexus target will be a CMake target in

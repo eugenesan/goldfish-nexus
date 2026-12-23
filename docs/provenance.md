@@ -10,19 +10,34 @@
 - Tree: `a36085a2db28f81f47a4ab9b41b04a9679a1b7b6`; `firmware/` tree
   `b7deda41ea5ba754e03d2c6e5ca5340d409c2088`
 - License: MIT (Alby Inc.'s `LICENSE` copied to this project's root).
-- Populated into `firmware/` with
-  `git -C goldfish archive ea64363 firmware | tar -x` so the snapshot is
-  exactly the tracked upstream files at that commit.  The full upstream
-  checkout remains in `goldfish/` as an ignored local reference.
-- Upstream `docs/screens/` PNGs are part of the copied tree; project-generated
+- Full upstream reference: bare mirror at
+  `artifacts/downloads/goldfish.git` (persistent checkout cache, ignored by
+  git; complete upstream tree, branches and tags).  There is no working
+  upstream clone in the project tree; `scripts/goldfish-worktree.sh [ref]`
+  spawns a temporary worktree from the bare mirror under `/tmp` on demand
+  and `--remove DIR` removes it.
+- `firmware/` history: imported with the standard subtree workflow from the
+  bare mirror's `master` (= `ea64363`):
+  ```
+  git subtree split --prefix=firmware master   # -> b8210f0 (upstream firmware history)
+  git subtree add --prefix=firmware <bare> firmware-split
+  ```
+  Merge commit `1bcff9d` puts upstream `firmware/` history under our
+  `firmware/` path; local Task 0 deviations and project files are normal
+  commits on top (`ba218e7`, `07ee090`).  The local repo's pack is ~14 MiB
+  (only firmware history); website/marketing history stays in the bare
+  mirror.
+- Upstream updates: `bash scripts/sync-upstream.sh [--fetch] [--ref REF]`.
+  It spawns a temporary worktree from the bare mirror, runs
+  `git subtree split --prefix=firmware` on the selected upstream ref, and
+  merges the result with `git subtree pull --prefix=firmware <bare>
+  firmware-split`.  Local modifications and port commits stay on our side;
+  conflicts occur only where both sides changed the same lines.  This is
+  the built-in `git subtree` equivalent of a filtered fork; `git filter-repo
+  --path firmware` could produce a filtered repo with the same paths but is
+  not installed here and would need an external tool/filtered mirror.
+- Upstream `docs/screens/` PNGs are part of the imported tree; project-generated
   screenshots are emitted as PPM under the target root's `artifacts/build/`.
-- Upstream tracking: `vendor/goldfish` is a vendor branch containing only
-  the upstream `firmware/` subtree at the same `firmware/` path.  Its first
-  commit is `ea64363`'s firmware tree, merged into `master` with `-s ours`
-  (`35f8a7a`) so future upstream snapshots merge with an ordinary 3-way
-  merge against that base.  `scripts/sync-upstream.sh [--merge]` imports a
-  newer upstream ref; local port/deviation commits stay on our side and
-  conflicts only appear where both sides edited the same lines.
 
 ## Task 0 local deviations from upstream
 
