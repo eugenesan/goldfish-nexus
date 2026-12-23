@@ -276,6 +276,10 @@ surface shrinks accordingly.
 
 ### Task 0 — Sim-first project bootstrap (do this first, ≈1–2 days)
 
+**Status: completed 2026-12-23** — see `docs/task0-report.md` for what was
+populated, verification results and the open gap list.  Target root env is
+`GOLDFISH_NEXUS_TMP` (default `/tmp/goldfish-nexus`).
+
 Populate the new `goldfish-nexus` project just enough that **its own**
 simulator builds and runs from the project tree, before any Nexus/device
 work starts. This is the cheapest place to discover what the port plan

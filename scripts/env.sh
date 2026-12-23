@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Shared build locations for goldfish-nexus.
+#
+# GOLDFISH_NEXUS_TMP is the caller-selected target root (system /tmp by
+# default, or a project-local directory).  All generated output is
+# localized below it in exactly three roots, modeled on kern-nexus:
+#
+#   $GOLDFISH_NEXUS_TMP/artifacts/build
+#   $GOLDFISH_NEXUS_TMP/artifacts/deps
+#   $GOLDFISH_NEXUS_TMP/artifacts/tests
+#
+# Other entries below the target's artifacts/ belong to that target
+# directory's artifact store and are preserved by --clean.
+#
+# Persistent third-party downloads live in the checkout at
+# $ROOT/artifacts/downloads/ (SHA-256 checked), surviving /tmp wipes.
+#
+# Example project-local use:
+#   GOLDFISH_NEXUS_TMP="$PWD/.gf-build" bash scripts/build-sim.sh
+
+ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+GOLDFISH_NEXUS_TMP="${GOLDFISH_NEXUS_TMP:-${TMPDIR:-/tmp}/goldfish-nexus}"
+GOLDFISH_NEXUS_TMP="$(realpath -m -- "$GOLDFISH_NEXUS_TMP")"
+case "${GOLDFISH_NEXUS_ARTIFACTS:-}" in
+    "") ;;
+    *) GOLDFISH_NEXUS_ARTIFACTS="$(realpath -m -- "$GOLDFISH_NEXUS_ARTIFACTS")" ;;
+esac
+GOLDFISH_NEXUS_ARTIFACTS="${GOLDFISH_NEXUS_ARTIFACTS:-$GOLDFISH_NEXUS_TMP/artifacts}"
+GOLDFISH_NEXUS_BUILD="${GOLDFISH_NEXUS_BUILD:-$GOLDFISH_NEXUS_ARTIFACTS/build}"
+GOLDFISH_NEXUS_DEPS="${GOLDFISH_NEXUS_DEPS:-$GOLDFISH_NEXUS_ARTIFACTS/deps}"
+GOLDFISH_NEXUS_TESTS="${GOLDFISH_NEXUS_TESTS:-$GOLDFISH_NEXUS_ARTIFACTS/tests}"
+for var in GOLDFISH_NEXUS_BUILD GOLDFISH_NEXUS_DEPS GOLDFISH_NEXUS_TESTS; do
+    eval "val=\${$var}"
+    eval "$var=\"\$(realpath -m -- \"\$val\")\""
+done
+
+GOLDFISH_NEXUS_DOWNLOADS="${GOLDFISH_NEXUS_DOWNLOADS:-$ROOT/artifacts/downloads}"
+GOLDFISH_NEXUS_DOWNLOADS="$(realpath -m -- "$GOLDFISH_NEXUS_DOWNLOADS")"
+
+# Pinned dependency versions / hashes.  LVGL's hash matches the upstream
+# firmware/toolchain.sha256 entry; libwally-core is the f7b0a15 commit
+# upstream pins in firmware/platformio.ini, fetched as a hash-pinned archive
+# (PlatformIO's git fetch does no hash check).
+GF_LVGL_VERSION="9.2.2"
+GF_LVGL_COMMIT="7f07a129e8d77f4984fff8e623fd5be18ff42e74"
+GF_LVGL_TARBALL="lvgl-$GF_LVGL_VERSION-$GF_LVGL_COMMIT.tar.gz"
+GF_LVGL_SHA256="8a5e30223fd5b08cdeccb060f45b37a29868d6b1fdfc5bdbdf0dd89aaefb5a0e"
+GF_LIBWALLY_COMMIT="f7b0a15b8d6fc79a5c4ed0123955dd482934483e"
+GF_LIBWALLY_TARBALL="libwally-core-${GF_LIBWALLY_COMMIT:0:7}.tar.gz"
+GF_LIBWALLY_SHA256="e748f7ba76b7e9b297223272e43d1ae93245e70df95f05ee12a2167db905b04e"
+# libwally-core's only submodule at f7b0a15 (recorded in its git tree).
+GF_SECP_COMMIT="8e1f96c20e16bf960be6caec7f3c94acb360cdf2"
+GF_SECP_TARBALL="secp256k1-zkp-${GF_SECP_COMMIT:0:7}.tar.gz"
+GF_SECP_SHA256="4a59dd9f1a05e16ce89d7925fee18dbe86112606c34acd4cfcce9b615f0d08a3"
+
+GOLDFISH_NEXUS_LVGL_DIR="${GOLDFISH_NEXUS_LVGL_DIR:-$GOLDFISH_NEXUS_DEPS/lvgl-$GF_LVGL_VERSION}"
+GOLDFISH_NEXUS_LIBWALLY_DIR="${GOLDFISH_NEXUS_LIBWALLY_DIR:-$GOLDFISH_NEXUS_DEPS/libwally-core}"
+GOLDFISH_NEXUS_GENERATED_INCLUDE="${GOLDFISH_NEXUS_GENERATED_INCLUDE:-$GOLDFISH_NEXUS_BUILD/generated/include}"
+GOLDFISH_NEXUS_PIO_VENV="${GOLDFISH_NEXUS_PIO_VENV:-$GOLDFISH_NEXUS_DEPS/pio-venv}"
+GOLDFISH_NEXUS_PIO_BUILD="${GOLDFISH_NEXUS_PIO_BUILD:-$GOLDFISH_NEXUS_BUILD/pio}"
+GOLDFISH_NEXUS_PIO_LIBDEPS="${GOLDFISH_NEXUS_PIO_LIBDEPS:-$GOLDFISH_NEXUS_DEPS/pio-libdeps}"
+
+export ROOT GOLDFISH_NEXUS_TMP GOLDFISH_NEXUS_ARTIFACTS \
+    GOLDFISH_NEXUS_BUILD GOLDFISH_NEXUS_DEPS GOLDFISH_NEXUS_TESTS \
+    GOLDFISH_NEXUS_DOWNLOADS \
+    GF_LVGL_VERSION GF_LVGL_COMMIT GF_LVGL_TARBALL GF_LVGL_SHA256 \
+    GF_LIBWALLY_COMMIT GF_LIBWALLY_TARBALL GF_LIBWALLY_SHA256 \
+    GF_SECP_COMMIT GF_SECP_TARBALL GF_SECP_SHA256 \
+    GOLDFISH_NEXUS_LVGL_DIR GOLDFISH_NEXUS_LIBWALLY_DIR \
+    GOLDFISH_NEXUS_GENERATED_INCLUDE GOLDFISH_NEXUS_PIO_VENV \
+    GOLDFISH_NEXUS_PIO_BUILD GOLDFISH_NEXUS_PIO_LIBDEPS
+
+mkdir -p "$GOLDFISH_NEXUS_BUILD" "$GOLDFISH_NEXUS_DEPS" "$GOLDFISH_NEXUS_TESTS" \
+    "$GOLDFISH_NEXUS_GENERATED_INCLUDE"
+
+# Remove build trees for --clean: refuses anything not strictly inside the
+# three generated roots.
+gf_clean_target() {
+    local p
+    for p in "$@"; do
+        case "$p" in
+            "$GOLDFISH_NEXUS_BUILD"/* | "$GOLDFISH_NEXUS_DEPS"/* | "$GOLDFISH_NEXUS_TESTS"/*)
+                echo "clean: removing $p"
+                rm -rf -- "$p"
+                ;;
+            *)
+                echo "clean: refusing to remove outside generated roots: $p" >&2
+                return 1
+                ;;
+        esac
+    done
+}
+
+# Remove and recreate exactly the generated build/deps/tests roots.  Sibling
+# artifacts (including the checkout's artifacts/downloads/) are untouched.
+gf_clean_generated_roots() {
+    local root
+    for root in "$GOLDFISH_NEXUS_BUILD" "$GOLDFISH_NEXUS_DEPS" "$GOLDFISH_NEXUS_TESTS"; do
+        echo "clean: removing $root"
+        rm -rf -- "$root"
+    done
+    mkdir -p "$GOLDFISH_NEXUS_BUILD" "$GOLDFISH_NEXUS_DEPS" "$GOLDFISH_NEXUS_TESTS" \
+        "$GOLDFISH_NEXUS_GENERATED_INCLUDE"
+}
