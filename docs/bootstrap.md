@@ -354,14 +354,30 @@ applet implementation.
     pcscd; enumerates all readers, `wait_card`/`reactivate`/`transmit`/
     `cancel`), compiled with `KERN_NFC_BACKEND_PCSC=1`.
 - **Host support pieces**:
-  - Add pinned mbedTLS 3.6.7 archive to `artifacts/downloads/` and a
-    host-static build step in `scripts/build-deps.sh` (same tarball/hash
-    as kern-nexus; secure channel needs SHA-256, AES-CBC, HMAC/MD).
-  - Tiny `esp_log.h`/`esp_random.h` host shims (as kern's simulator has,
-    or `#if defined(ESP_PLATFORM)` guards) and a minimal
-    `kern_ecdh_raw_x` shim using Goldfish's pinned libwally secp256k1
-    (copy the small helper from kern `kern_wally.c`, not the allocator
-    policy wrapper).
+  - **Crypto / mbedTLS:** `seedkeeper.c`'s secure channel uses
+    `mbedtls_sha256`, `mbedtls_md` HMAC-SHA1, and `mbedtls_aes_*`
+    CBC with manual padding.  Goldfish's pinned libwally exposes
+    `wally_sha256` and raw `wally_aes` ECB, but no HMAC-SHA1 and no
+    no-padding CBC helper, so either:
+    - **Option A (recommended for the first port):** pin mbedTLS 3.6.7
+      (same tarball/hash as kern-nexus) and build only `mbedcrypto`
+      host-static in `scripts/build-deps.sh`; `seedkeeper.c` stays
+      byte-identical to kern's proven secure-channel code.  Cost: one
+      extra pinned dependency for goldfish-nexus builds (the RP2350 board
+      env remains untouched; it does not compile these components).
+    - **Option B (no new dependency):** patch the four small crypto
+      wrappers in `seedkeeper.c` to `wally_sha256` + CBC-by-block using
+      `wally_aes` + a local SHA1/HMAC-SHA1, and reuse the same
+      `kern_ecdh_raw_x` helper.  Smaller binary/deps, but diverges from
+      kern's crypto wrapper and needs extra secure-channel tests.
+  - **No ESP-IDF shim needed:** `seedkeeper.c` already selects host
+    fallbacks under `!defined(ESP_PLATFORM)` (`/dev/urandom` for random,
+    `/dev/kmsg` for trace); `nfc_pcsc.c` only needs its `ESP_LOG*` calls
+    routed to a portable log macro/stderr (tiny local patch, or a
+    ~20-line local `esp_log.h` only if keeping the source untouched).
+    No `esp_random.h` is needed on host.  Add the small `kern_ecdh_raw_x`
+    helper using Goldfish's pinned libwally secp256k1 (copy the helper
+    from kern `kern_wally.c`, not the allocator policy wrapper).
   - PlatformIO sim build: include the C stack with
     `SEEDKEEPER_SECURE_CHANNEL=1`; keep a null-backend build (card
     operations fail cleanly "NFC device unavailable") and an optional
@@ -389,11 +405,11 @@ applet implementation.
   `scripts/build-sim.sh` builds with null and PC/SC backends; simulated
   card flows work headlessly via `SIM_CONTROL`/screenshots; `pcsc_scan`
   / real card reader test on a host where a CCID reader is attached.
-  Current host note (2026-12-23): `libpcsclite-dev` 2.4.1 and `pcscd`
-  are installed, but no CCID reader is currently attached
-  (`lsusb` shows only FT232/Bluetooth/hubs) — so PC/SC compile and
-  null/mock paths can be verified here; live card-through-simulator
-  needs a reader/card attached.
+  Host note (2026-12-23): `libpcsclite-dev` 2.4.1 and `pcscd` are
+  installed; a CCID reader is available on demand (attach it when running
+  live PC/SC tests).  At planning time no reader was attached, so
+  PC/SC compile + null/mock paths can be verified without hardware and
+  live card-through-simulator runs once the reader/card is attached.
 
 ### Phase 1 — Nexus platform layer (≈1–2 weeks)
 New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
@@ -906,13 +922,17 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 >
 > **Simulator NFC/SeedKeeper (Phase 1a, before device UI work):** port
 > kern-nexus's `components/seedkeeper` + `components/nfc` C stack into the
-> goldfish-nexus simulator, with pinned host mbedTLS 3.6.7, tiny esp_log/
-> esp_random shims and a minimal `kern_ecdh_raw_x` helper; build with null
-> backend, optional `--pcsc` (`KERN_NFC_BACKEND_PCSC=1` + libpcsclite) and
-> a mock/virtual SeedKeeper card backend for headless UI/e2e iteration;
-> keep `SEEDKEEPER_SECURE_CHANNEL=1` and port kern's SeedKeeper host tests.
-> Current host has libpcsclite-dev/pcscd but no CCID reader attached, so
-> live PC/SC card test needs a reader/card.
+> goldfish-nexus simulator.  Crypto: either pin host mbedTLS 3.6.7
+> (mbedcrypto only; `seedkeeper.c` unchanged, recommended) or patch the
+> four crypto wrappers to libwally SHA-256/AES + local HMAC-SHA1.  No
+> ESP-IDF shim is required: seedkeeper already has host `/dev/urandom`
+> and trace fallbacks; make `nfc_pcsc.c` logging portable.  Add the small
+> `kern_ecdh_raw_x` helper over Goldfish's libwally secp256k1.  Build with
+> null backend, optional `--pcsc` (`KERN_NFC_BACKEND_PCSC=1` + libpcsclite)
+> and a mock/virtual SeedKeeper card backend for headless UI/e2e; keep
+> `SEEDKEEPER_SECURE_CHANNEL=1` and port kern's SeedKeeper host tests.
+> Host has libpcsclite-dev/pcscd and a CCID reader available on demand
+> (attach when running live PC/SC tests).
 >
 > **NFC/SeedKeeper (required, Phase 1b):** reuse kern-nexus's stack
 > unchanged (`kern/components/nfc`, `kern/components/seedkeeper`,
