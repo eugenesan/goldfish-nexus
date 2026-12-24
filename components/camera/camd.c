@@ -98,7 +98,7 @@ static void cklog(const char *fmt, ...)
 	return;
 #else
 	int fd = open("/dev/kmsg", O_WRONLY | O_APPEND);
-	int tf = open("/tmp/kern/respawn-trace.log",
+	int tf = open("/tmp/goldfish/respawn-trace.log",
 		       O_WRONLY | O_APPEND | O_CREAT, 0600);
 	char buf[256];
 	va_list ap;
@@ -719,7 +719,7 @@ static void af_bringup(void);
  * state at all it still autofocuses, and it still exposes a usable
  * preview.
  */
-#define CAMD_STATE_DIR "/tmp/kern"
+#define CAMD_STATE_DIR "/tmp/goldfish"
 
 /* Read one state file.  A missing (or unreadable, or out of range)
  * file is replaced by the default and the file is written back, so the
@@ -768,8 +768,8 @@ static int state_read(const char *name, int def, int lo, int hi)
  */
 #ifdef KRUX_RELEASE
 /* The release keeps no state on the data partition: the knobs are
- * rebuilt from defaults every boot in /tmp/kern. */
-#define CAMD_PERSIST_DIR "/tmp/kern"
+ * rebuilt from defaults every boot in /tmp/goldfish. */
+#define CAMD_PERSIST_DIR "/tmp/goldfish"
 #else
 #define CAMD_PERSIST_DIR "/data/kern/state"
 #endif
@@ -1151,7 +1151,7 @@ static uint64_t latest_pub_ns = 0;
  * A seqlock protects the reader from a torn frame: the writer makes
  * the sequence odd while it writes and even when done.
  * ------------------------------------------------------------------ */
-#define SHM_PATH "/tmp/kern/frame"
+#define SHM_PATH "/tmp/goldfish/frame"
 #define SHM_MAGIC 0x4b435246u	/* "KCRF" */
 struct shm_frame_hdr {
 	volatile uint32_t seq;	/* odd = writing, even = stable */
@@ -1246,7 +1246,7 @@ static void shm_publish(void)
  * second shared region.  The crop is taken from the cached bounce
  * buffer, so it costs a small memcpy, not a second sensor read.
  * ------------------------------------------------------------------ */
-#define CROP_PATH "/tmp/kern/crop"
+#define CROP_PATH "/tmp/goldfish/crop"
 #define CROP_MAX 1280		/* the decoder's image limit */
 
 static int crop_shm_fd = -1;
@@ -4325,21 +4325,21 @@ static void *socket_thread(void *arg)
 	struct sockaddr_un addr;
 	char buf[1];
 
-	/* Runtime sockets live in /tmp/kern (volatile), never on the
+	/* Runtime sockets live in /tmp/goldfish (volatile), never on the
 	 * persistent /data partition the signer shares with Android. */
-	unlink("/tmp/kern/camd.sock");
-	mkdir("/tmp/kern", 0755);
+	unlink("/tmp/goldfish/camd.sock");
+	mkdir("/tmp/goldfish", 0755);
 #ifdef KRUX_RELEASE
-	chmod("/tmp/kern", 0700);
+	chmod("/tmp/goldfish", 0700);
 #endif
 	sfd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (sfd < 0) { perror("socket"); return NULL; }
 	memset(&addr, 0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
-	strncpy(addr.sun_path, "/tmp/kern/camd.sock", sizeof(addr.sun_path) - 1);
+	strncpy(addr.sun_path, "/tmp/goldfish/camd.sock", sizeof(addr.sun_path) - 1);
 	if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) { perror("bind"); return NULL; }
 	listen(sfd, 4);
-	chmod("/tmp/kern/camd.sock", 0600);
+	chmod("/tmp/goldfish/camd.sock", 0600);
 
 	for (;;) {
 		cfd = accept(sfd, NULL, NULL);
@@ -4436,7 +4436,7 @@ static void *socket_thread(void *arg)
 			} else if (buf[0] == 'C') {
 				/* A QR retry: the rectangle is in preview
 				 * pixels; publish it 1:1 from the last
-				 * bounce into /tmp/kern/crop. */
+				 * bounce into /tmp/goldfish/crop. */
 				unsigned char p[8];
 				if (socket_read_exact(cfd, p, 8) == 0) {
 					int px = (p[0] << 8) | p[1];
@@ -4627,9 +4627,9 @@ static void kern_camera_quiesce(void)
 	camd_v4l2_close();
 	camd_scrub_frames();
 	kern_camera_log("[camera] quiesce complete, child exiting\n");
-	kern_camera_log_write("/tmp/kern/kern-camera-child.log");
-	unlink("/tmp/kern/camd.sock");
-	unlink("/tmp/kern/camd-ctl.sock");
+	kern_camera_log_write("/tmp/goldfish/kern-camera-child.log");
+	unlink("/tmp/goldfish/camd.sock");
+	unlink("/tmp/goldfish/camd-ctl.sock");
 	_exit(0);
 #endif
 	cklog("[QUIESCE] entry h=%u capture_fd=%d\n", isp_stream_handle,
@@ -4662,11 +4662,11 @@ static void kern_camera_quiesce(void)
 	kern_camera_log("[camera] quiesce complete, child exiting\n");
 	/* The child's ring is private to this process; persist it before
 	 * _exit so the lifecycle trace survives the respawn. */
-	kern_camera_log_write("/tmp/kern/kern-camera-child.log");
+	kern_camera_log_write("/tmp/goldfish/kern-camera-child.log");
 	/* Make a quick re-open see a dead socket instead of connecting to a
 	 * child that is about to exit. */
-	unlink("/tmp/kern/camd.sock");
-	unlink("/tmp/kern/camd-ctl.sock");
+	unlink("/tmp/goldfish/camd.sock");
+	unlink("/tmp/goldfish/camd-ctl.sock");
 	_exit(0);
 }
 #endif
@@ -4677,10 +4677,10 @@ static void *ctl_thread(void *arg)
 	struct sockaddr_un addr;
 	char c;
 
-	unlink("/tmp/kern/camd-ctl.sock");
-	mkdir("/tmp/kern", 0755);
+	unlink("/tmp/goldfish/camd-ctl.sock");
+	mkdir("/tmp/goldfish", 0755);
 #ifdef KRUX_RELEASE
-	chmod("/tmp/kern", 0700);
+	chmod("/tmp/goldfish", 0700);
 #endif
 	sfd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (sfd < 0) {
@@ -4689,14 +4689,14 @@ static void *ctl_thread(void *arg)
 	}
 	memset(&addr, 0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
-	strncpy(addr.sun_path, "/tmp/kern/camd-ctl.sock",
+	strncpy(addr.sun_path, "/tmp/goldfish/camd-ctl.sock",
 		sizeof(addr.sun_path) - 1);
 	if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
 		perror("ctl bind");
 		return NULL;
 	}
 	listen(sfd, 4);
-	chmod("/tmp/kern/camd-ctl.sock", 0600);
+	chmod("/tmp/goldfish/camd-ctl.sock", 0600);
 	for (;;) {
 		cfd = accept(sfd, NULL, NULL);
 		if (cfd < 0)
@@ -4792,7 +4792,7 @@ static void *ctl_thread(void *arg)
 			} else if (c == 'C') {
 				/* A QR retry: the rectangle is in preview
 				 * pixels; publish it 1:1 from the last
-				 * bounce into /tmp/kern/crop. */
+				 * bounce into /tmp/goldfish/crop. */
 				unsigned char p[8];
 				if (socket_read_exact(cfd, p, 8) == 0) {
 					int px = (p[0] << 8) | p[1];

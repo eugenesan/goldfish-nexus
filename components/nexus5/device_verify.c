@@ -4,17 +4,16 @@
  * Partition map (hammerhead, from fastboot getvar):
  *   aboot    p??  0x80000    bootloader container
  *   boot     p18/p19 candidate  0x1600000  (stock Android; untouched)
- *   recovery p20  0x1600000  kern release lives here
+ *   recovery p20  0x1600000  goldfish release lives here
  *   misc     p15  devinfo lock flag at +0x4010 (never hashed)
- *   cache    p27  ext4, kern /data backing in bare builds (never hashed:
- *                 the stable /data/kern file hash below covers its state)
+ *   cache    p27  ext4 (never hashed; goldfish keeps no state there)
  *   devinfo  (lock flag; located via the by-name symlink when present)
  *
  * The boot partition number varies by SKU/firmware layout, so boot
  * is probed at p18 and p19 for an ANDROID! image; recovery is p20
  * (known).
  */
-#ifdef KERN_BARE_INIT
+#ifdef GOLDFISH_BARE_INIT
 #define _DEFAULT_SOURCE 1
 #endif
 

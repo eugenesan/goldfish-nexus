@@ -3,8 +3,9 @@
  *
  * Hashes the flashed partitions that carry the boot chain, so the user
  * can compare the result against expected values (published image manifest
- * hashes/words).  Adapted from kern-nexus; kern's /data/kern file state is
- * omitted because goldfish-nexus keeps no persistent app files.  This is tamper-evidence, not verification: on an unlocked
+ * hashes/words).  Adapted from kern-nexus; no file-state hash is
+ * included because goldfish-nexus keeps no persistent app files.
+ * This is tamper-evidence, not verification: on an unlocked
  * bootloader nothing on the device can prove the measurement code
  * itself is the code the user thinks it is.  The value is that a
  * swapped firmware must still produce the expected hashes to pass.

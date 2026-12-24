@@ -34,7 +34,7 @@
 #include "bsp/pmic.h"
 #include "esp_lvgl_port.h"
 #include "lvgl.h"
-#ifdef KERN_BARE_INIT
+#ifdef GOLDFISH_BARE_INIT
 #include "bare_init.h"
 #endif
 
@@ -236,7 +236,7 @@ static void panel_commit(void) {
   if (!logged || crc < 0 || prc < 0) {
     int k = open("/dev/kmsg", O_WRONLY);
     if (k >= 0) {
-      dprintf(k, "kern-nexus: commit rc=%d/%d errno=%d yoff=%u xres=%u yres=%u\n",
+      dprintf(k, "goldfish-nexus: commit rc=%d/%d errno=%d yoff=%u xres=%u yres=%u\n",
               crc, prc, crc < 0 ? errno : 0, var.yoffset, var.xres, var.yres);
       close(k);
     }
@@ -930,8 +930,8 @@ esp_err_t bsp_pmic_power_off(void) {
    * memory across the power-off/reboot. */
   bsp_display_scrub_buffers();
   sync();
-#ifdef KERN_BARE_INIT
-  /* Bare supervisor model: exit kern so the kernel releases its user
+#ifdef GOLDFISH_BARE_INIT
+  /* Bare supervisor model: exit the app so the kernel releases its user
    * pages (INIT_ON_FREE zeroes them); PID 1 then waits a grace period
    * and requests poweroff -> wipe reboot.  No-op when no supervisor
    * active (fork-failure fallback stays PID 1 and uses reboot below). */

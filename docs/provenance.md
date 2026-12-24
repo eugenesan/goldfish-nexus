@@ -23,18 +23,26 @@
   portable commits from `master`.
 - Transfer history: the Nexus firmware changes were moved to the fork
   with `git format-patch --binary 1bcff9d..HEAD -- firmware/` +
-  `git am --3way` on fork `master` at `ea64363`, plus a path-fix commit
-  for the deeper `goldfish/firmware/` layout.  Until fork `master` is
+  `git am --3way` on fork `master` at `ea64363`.  Fork history was
+  rebuilt on 2026-12-24 before the first push: `task0:`/`phase1a:`
+  message prefixes dropped, the `goldfish/firmware` path-fix folded
+  into the commits that introduced the touched lines (`nexus_stack.py`
+  root in the SeedKeeper stack commit, the sim `-I` path in the
+  camera/About commit), and the final refinements commit split into
+  the commits where the underlying features originated (Home ghost
+  button/menu label, smaller About hashes, battery/worker-thread/
+  whole-page-About changes).  Pre-rebuild tip preserved on local fork
+  branch `backup/pre-rebuild-2026-12-24`.  Until fork `master` is
   pushed from a machine with SSH credentials (this machine has none;
   `.gitmodules` therefore still uses the HTTPS fork URL, to be flipped
   to `git@github.com:eugenesan/goldfish.git` + `git submodule sync`),
-  `setup-upstream.sh` re-applies those patches on fresh clones.
+  `setup-upstream.sh` is a plain sparse+blobless submodule init and
+  requires the fork gitlink to be pushed first.
 - History was rewritten on 2026-12-24 (nothing pushed yet): the first
   commit is now the submodule creation, followed by the glue commits with
   `firmware/` filtered out (the subtree import `1bcff9d` no longer exists
   on master).  Pre-rewrite history is preserved on local branch
-  `backup/pre-submodule-rewrite-2026-12-24` (also the patch source for
-  `setup-upstream.sh` fallback until fork `master` is pushed).
+  `backup/pre-submodule-rewrite-2026-12-24`.
 - Historical scheme (retired): `goldfish/firmware/` was tracked via `git subtree`
   (import merge `1bcff9d`, split base `b8210f0`) with a bare mirror at
   `artifacts/downloads/goldfish.git` (~437 MiB, all refs incl. pull refs;
@@ -82,8 +90,7 @@ copied verbatim from upstream `.github/requirements/platformio.txt`), `artifacts
 | secp256k1-zkp | `8e1f96c20e16bf960be6caec7f3c94acb360cdf2` (libwally submodule) | `4a59dd9f1a05e16ce89d7925fee18dbe86112606c34acd4cfcce9b615f0d08a3` | BlockstreamResearch/secp256k1-zkp (libwally `.gitmodules` + gitlink) |
 | quirc | vendored upstream `f2e4271ae43a15d9263704e07bc86cba5697d74d` | n/a (in `goldfish/firmware/lib/quirc`, ISC) | Upstream vendored |
 | mbedTLS | 3.6.7 | `a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6` | Same archive/hash as kern-nexus; host-static and ARM-static `mbedcrypto` for SeedKeeper secure channel and PSA SHA-256 |
-| busybox | 1.36.1 | `b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314` | Same archive/hash as kern-nexus; static ARM `/bin/sh` in dev initramfs and `/sbin/mkfs.ext2` in release |
-| e2fsprogs | 1.47.2 | `08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c` | Same archive/hash as kern-nexus; static ARM `e2fsck` for persist wipe/check |
+| busybox | 1.36.1 | `b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314` | Same archive/hash as kern-nexus; static ARM `/bin/sh` in dev initramfs only (release ships no busybox; e2fsprogs pin dropped as unused) |
 | Unity (test only) | PlatformIO registry `throwtheswitch/Unity@^2.6.1` | not pinned in archive cache | Fetched by PlatformIO during first `pio test`; gap noted in `docs/archive/task0-report.md` |
 
 
@@ -108,11 +115,11 @@ goldfish-nexus deviations are listed here.
 | `components/nexus5/kernel-configs/*` | Only `7.3.config` and `all.banlist` kept; `3.4.config`, `3.4-dev.config`, `6.16.config` removed | goldfish-nexus targets Linux 7.3 only |
 | `components/nexus5/reboot_bootloader.c` | Copied verbatim | Dev helper binary in initramfs |
 | `components/nexus5/bsp_nexus5.c` | Display creation/flush adapted: 240×320 logical XRGB8888 buffer scaled uniformly to panel width (4.5× -> 1080×1440, centered, 240 px top/bottom bars) via cached source-index maps (no per-pixel 64-bit division), custom Synaptics pointer mapping back onto that canvas, `LV_USE_LINUX_FBDEV 0`, `lv_tick_set_cb(monotonic ms)` added, R/B swap only on 3.4 MDP path; minimal compatibility headers gained `extern "C"` | Goldfish Phase 1 fast path uses its own 240×320 UI/logical buffer; uniform fit-width avoids 4:3→9:16 vertical stretch; cached maps keep touch response immediate; LVGL fbdev driver removal required explicit tick source; Goldfish C++ |
-| `components/nexus5/bare_init.{c,h}` | shell `verify` calls adapted `device_verify_measure()` (no Kern files fields); `wipeflash` calls `bare_wipe_persist_partition()` instead of kern `storage_wipe_flash()`; header wrapped `extern "C"`; cmdline knobs still named `kern_bare.*` and log prefix still `kern-nexus bare` | Goldfish uses its own Analyze Device core and persist partition wipe; keeps borrowed PID1/supervisor/BCB/serial shell/firmware servant unchanged |
+| `components/nexus5/bare_init.{c,h}` | shell `verify` calls adapted `device_verify_measure()` (no Kern files fields); header wrapped `extern "C"`; kern ancestry removed: no `/data` persist mount/wipe/format/fsck functions (stateless signer; shell `wipeflash` command removed too), BCB snapshot/wipe handling dropped (BCB clear/set-command boot hygiene kept), cmdline knobs renamed `kern_bare.*` -> `goldfish_bare.*`, log prefix `kern-nexus bare` -> `goldfish-nexus bare`, macros `KERN_BARE_*` -> `GOLDFISH_BARE_*`, runtime dir `/tmp/kern` -> `/tmp/goldfish` | Goldfish keeps no persistent state, so device-storage handling is dead weight and audit surface; keeps borrowed PID1/supervisor/BCB-clear/serial shell/firmware servant |
 | `components/nexus5/lv_conf.h` | Adapted from Goldfish `goldfish/firmware/include/lv_conf.h` + kern-nexus nexus5 conf: `LV_COLOR_DEPTH 32`, `LV_USE_OS LV_OS_NONE`, built-in TLSF pool 512 KiB (`lv_tlsf_block_size` used by Goldfish's `lvgl_wipe_free`), `LV_USE_EVDEV 1`, `LV_USE_QRCODE 1`, `LV_USE_CANVAS 1`, dark default theme, Montserrat 14 default, `LV_DEF_REFR_PERIOD 15`, fbdev driver 0 | Single-threaded UI loop avoids LVGL pthread render thread on 4-byte-aligned builtin heap (ARM `ldrexd` alignment fault); Goldfish's free-list scrubbing needs the builtin allocator; upstream minimal Goldfish feature set |
 | `components/nexus5/include/{esp_err.h,esp_lvgl_port.h,bsp/esp-bsp.h,bsp/pmic.h,bsp/display_security.h}` | New minimal compatibility headers adapted from kern simulator stubs; `extern "C"` guards | Borrowed BSP compiles without ESP-IDF/FreeRTOS |
 | `scripts/bootimg.py` | Copied from kern-nexus with provenance banner; header defaults unchanged | Same hammerhead boot image layout |
-| `scripts/{build-kernel.sh,build-busybox.sh,build-fsck.sh,build-image.sh}` | Adapted: `GOLDFISH_NEXUS_*` env/roots/output names, `scripts/build-goldfish.sh`, CMake target `components/goldfish`, publish `artifacts/goldfish-nexus-bare-<kind>-{dev,release}.img`, `kern_bare.*` cmdline extras, busybox/e2fsprogs pins in `env.sh`; Linux 7.3-only selection (`--kernel` options and 3.4/6.16 branches removed), no CPP firmware in initramfs, `requirements/platformio.txt` moved to `scripts/setup-pio.requirements` | Independent project artifacts; never touches kern images; goldfish-nexus targets Linux 7.3 only |
+| `scripts/{build-kernel.sh,build-busybox.sh,build-image.sh}` | Adapted: `GOLDFISH_NEXUS_*` env/roots/output names, `scripts/build-goldfish.sh`, CMake target `components/goldfish`, publish `artifacts/goldfish-nexus-bare-{dev,release}.img` (no kernel-version suffix in names; the 7.3 branch/clean-tree check on `../linux` in `env.sh` is kept), `goldfish_bare.*` cmdline extras, busybox pin in `env.sh` (e2fsprogs/`build-fsck.sh` dropped as unused); Linux 7.3-only selection (`--kernel` options and 3.4/6.16 branches removed), no CPP firmware in initramfs, `requirements/platformio.txt` moved to `scripts/setup-pio.requirements` | Independent project artifacts; never touches kern images; goldfish-nexus targets Linux 7.3 only |
 | `scripts/image-fingerprint.py` | Rewritten from kern helper to read BIP39 words from `goldfish/firmware/src/app/bip39_english.cpp` | No `kern/components/libwally` wordlist path in goldfish-nexus |
 
 New files in `components/goldfish/`:
@@ -121,9 +128,9 @@ New files in `components/goldfish/`:
   start, Goldfish `ui_build()`, LVGL timer loop with physical power-key
   polling (short <400 ms -> `ui_power_button_short()`, long >=400 ms ->
   `ui_power_button_long()`), dev-only `--selftest` dispatch and
-  `/tmp/kern/ui_cmd` FIFO test hooks (compiled only with `KERN_BARE_SHELL`).
+  `/tmp/goldfish/ui_cmd` FIFO test hooks (compiled only with `GOLDFISH_BARE_SHELL`).
 - `platform_goldfish.cpp`: camera adapter over camd shm seqlock
-  (`/tmp/kern/frame`) with in-process `kern_camera_launch()`, full-resolution
+  (`/tmp/goldfish/frame`) with in-process `kern_camera_launch()`, full-resolution
   4:3 viewfinder frame at native pixels (1080×810 square -> 90° CW via a
   cache-tiled fast path; non-square 720×540 -> 180°; 2x centre zoom) for the
   app/quirc (preview unstretched, dense QR decode), duplicate frame_seq

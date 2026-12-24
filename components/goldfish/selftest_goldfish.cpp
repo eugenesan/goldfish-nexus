@@ -1,4 +1,4 @@
-// goldfish-nexus: dev-image self tests (compiled only when KERN_BARE_SHELL=1).
+// goldfish-nexus: dev-image self tests (compiled only when GOLDFISH_BARE_SHELL=1).
 //
 // Run the same binary as `/init --selftest <mode>` from the serial shell:
 //   vectors   unified sighash 166-vector gate on the device
@@ -117,7 +117,7 @@ static void gray_stats(const char *what, const uint8_t *p, size_t n,
 }
 
 static int selftest_camera(bool long_exp) {
-  mkdir("/tmp/kern", 0700);
+  mkdir("/tmp/goldfish", 0700);
   platform_camera_long_exposure(long_exp);
   int w = 0, h = 0;
   const uint8_t *frame = nullptr;
@@ -161,7 +161,7 @@ static int selftest_camera(bool long_exp) {
   gray_stats("camera preview", frame, (size_t)w * h, &lo, &hi, &mean);
   printf("camera: frames=%d %dx%d finders=%d long=%d\n", frames, w, h,
          qrscan_finders(), long_exp ? 1 : 0);
-  write_file("/tmp/kern/cam_preview.gray", frame, (size_t)w * h);
+  write_file("/tmp/goldfish/cam_preview.gray", frame, (size_t)w * h);
   if (!found)
     printf("camera QR: none (finders=%d)\n", qrscan_finders());
 
@@ -171,11 +171,11 @@ static int selftest_camera(bool long_exp) {
   if (still) {
     gray_stats("camera still", still, (size_t)sw * sh, &lo, &hi, &mean);
     printf("camera still: %dx%d room=%zu\n", sw, sh, room);
-    write_file("/tmp/kern/cam_still.gray", still, (size_t)sw * sh);
+    write_file("/tmp/goldfish/cam_still.gray", still, (size_t)sw * sh);
     static uint8_t band[96 * 480];
     if (platform_camera_band(0, 96, band)) {
       gray_stats("camera band", band, sizeof(band), &lo, &hi, &mean);
-      write_file("/tmp/kern/cam_band.gray", band, sizeof(band));
+      write_file("/tmp/goldfish/cam_band.gray", band, sizeof(band));
     } else {
       printf("camera band: failed (%s)\n",
              platform_camera_error() ? platform_camera_error() : "no error");

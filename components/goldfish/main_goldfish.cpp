@@ -31,11 +31,11 @@
 #ifdef KERN_CAMERA_IN_PROCESS
 #include "kern_camera.h"
 #endif
-#ifdef KERN_BARE_INIT
+#ifdef GOLDFISH_BARE_INIT
 #include "bare_init.h"
 #endif
 
-#ifdef KERN_BARE_SHELL
+#ifdef GOLDFISH_BARE_SHELL
 int goldfish_selftest(int argc, char **argv);
 static int ui_cmd_fd = -1;
 static char ui_cmd_line[256];
@@ -47,7 +47,7 @@ static void ui_result(const char *fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
-  int fd = open("/tmp/kern/ui_out", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+  int fd = open("/tmp/goldfish/ui_out", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
                 0600);
   if (fd >= 0) {
     ssize_t unused = write(fd, buf, strlen(buf));
@@ -201,7 +201,7 @@ int main(int argc, char **argv) {
   if (argc > 1 && strcmp(argv[1], "--camd") == 0)
     return kern_camera_run_child();
 #endif
-#ifdef KERN_BARE_SHELL
+#ifdef GOLDFISH_BARE_SHELL
   if (argc > 1 && strcmp(argv[1], "--selftest") == 0)
     return goldfish_selftest(argc - 2, argv + 2);
 #endif
@@ -211,18 +211,18 @@ int main(int argc, char **argv) {
   (void)prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
   signal(SIGPIPE, SIG_IGN);
 
-#ifdef KERN_BARE_INIT
+#ifdef GOLDFISH_BARE_INIT
   if (getpid() == 1) {
     bare_init_setup();
     (void)bare_supervisor_start();
   }
 #endif
   wipe_arm();
-  mkdir("/tmp/kern", 0700);
-#ifdef KERN_BARE_SHELL
-  unlink("/tmp/kern/ui_cmd");
-  if (mkfifo("/tmp/kern/ui_cmd", 0600) == 0)
-    ui_cmd_fd = open("/tmp/kern/ui_cmd", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+  mkdir("/tmp/goldfish", 0700);
+#ifdef GOLDFISH_BARE_SHELL
+  unlink("/tmp/goldfish/ui_cmd");
+  if (mkfifo("/tmp/goldfish/ui_cmd", 0600) == 0)
+    ui_cmd_fd = open("/tmp/goldfish/ui_cmd", O_RDWR | O_NONBLOCK | O_CLOEXEC);
 #endif
 
   (void)bsp_display_start();
@@ -283,13 +283,13 @@ int main(int argc, char **argv) {
     nfds_t npfd = 0;
     if (power_fd >= 0)
       pfds[npfd++] = (struct pollfd){.fd = power_fd, .events = POLLIN};
-#ifdef KERN_BARE_SHELL
+#ifdef GOLDFISH_BARE_SHELL
     if (ui_cmd_fd >= 0)
       pfds[npfd++] = (struct pollfd){.fd = ui_cmd_fd, .events = POLLIN};
 #endif
     if (npfd) {
       poll(pfds, npfd, (int)wait);
-#ifdef KERN_BARE_SHELL
+#ifdef GOLDFISH_BARE_SHELL
       ui_cmd_poll();
 #endif
     } else {

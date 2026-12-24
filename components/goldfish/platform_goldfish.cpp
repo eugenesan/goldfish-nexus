@@ -1,6 +1,6 @@
 // goldfish-nexus: Nexus 5 platform hooks for the Goldfish application.
 //
-// Camera: reads camd's shared-memory Y8 frame (/tmp/kern/frame, seqlock)
+// Camera: reads camd's shared-memory Y8 frame (/tmp/goldfish/frame, seqlock)
 // launched in-process as `goldfish-nexus --camd`; outputs Goldfish's
 // 240x180 scan preview, 240x180 still and 480x360 band view.
 // Other hooks: pthreads for word_reader, backlight via the BSP, reboot to
@@ -36,9 +36,9 @@
 #include "kern_camera.h"
 #endif
 
-#define CAMD_SOCK "/tmp/kern/camd.sock"
-#define CAMD_CTL_SOCK "/tmp/kern/camd-ctl.sock"
-#define SHM_PATH "/tmp/kern/frame"
+#define CAMD_SOCK "/tmp/goldfish/camd.sock"
+#define CAMD_CTL_SOCK "/tmp/goldfish/camd-ctl.sock"
+#define SHM_PATH "/tmp/goldfish/frame"
 #define SHM_MAGIC 0x4b435246u /* "KCRF" */
 #define PREV_W 240
 #define PREV_H 180
@@ -196,7 +196,7 @@ static int camd_connect(void) {
   if (g_camd_fd >= 0)
     return 0;
 #ifdef KERN_CAMERA_IN_PROCESS
-  /* A previous camd may have exited/quiesced: drop the old /tmp/kern/frame
+  /* A previous camd may have exited/quiesced: drop the old /tmp/goldfish/frame
    * mapping so the fresh child's inode is mapped after relaunch. */
   cam_shm_detach();
   kern_camera_cancel_quiesce();
