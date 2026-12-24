@@ -106,6 +106,18 @@ static void ui_cmd_run(char *line) {
     ui_sk_label_ok(strcmp(arg, "default") == 0 ? nullptr : arg);
   } else if (strcmp(cmd, "screensaver") == 0) {
     ui_screensaver(arg && atoi(arg) != 0);
+  } else if (strcmp(cmd, "scanstats") == 0) {
+#ifdef GOLDFISH_NEXUS_TARGET
+    char b[128];
+    ui_dev_scan_stats(b, sizeof(b));
+    ui_result("%s\n", b);
+#endif
+    return;
+  } else if (strcmp(cmd, "preview") == 0 && arg) {
+#ifdef GOLDFISH_NEXUS_TARGET
+    ui_dev_set_preview_ms((unsigned)atoi(arg));
+#endif
+    return;
   } else if (strcmp(cmd, "seed_entry") == 0 && arg) {
     int method = atoi(arg);
     int words = save ? atoi(save) : 24;

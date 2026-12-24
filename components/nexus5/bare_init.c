@@ -15,6 +15,7 @@
 #define _DEFAULT_SOURCE 1
 
 #include "bare_init.h"
+#include "device_verify.h"
 
 #include <dirent.h>
 #include <ctype.h>
@@ -968,7 +969,7 @@ static void shell_help(int fd) {
                   "  help                 this list\r\n"
                   "  version              kern version / build mode\r\n"
                   "  status               uptime, load, key device nodes\r\n"
-                  "  verify               unavailable in goldfish-nexus\r\n"
+                  "  verify               run device measurement, print result\r\n"
                   "  wipeflash            secure-wipe persist partition (dev)\r\n"
                   "  ls [path]            list a directory (default /dev)\r\n"
                   "  cat <path>           print a file (last 16 KiB if larger)\r\n"
@@ -1014,10 +1015,22 @@ static void shell_status(int fd) {
   }
 }
 
-/* goldfish-nexus: the kern Analyze Device measurement is not part of this
- * project; keep the shell command as an explicit unavailable notice. */
+/* Run the Analyze Device measurement on demand (dev diagnostics): prints the
+ * same inputs the page shows (Kern file state omitted). */
 static void shell_verify(int fd) {
-  shell_print(fd, "verify: unavailable (goldfish-nexus has no device_verify)\r\n");
+  device_verify_result_t r;
+  int rc = device_verify_measure(&r);
+  shell_print(fd, "verify rc=%d ok=%d unlocked=%d\r\n", rc, r.ok, r.unlocked);
+  shell_print(fd, "  boot_reason %s\r\n", r.boot_reason[0] ? r.boot_reason : "unknown");
+  shell_print(fd, "  bcb_request %s\r\n", r.bcb_request[0] ? r.bcb_request : "unavailable");
+  shell_print(fd, "  boot_hint   %s\r\n", r.boot_hint[0] ? r.boot_hint : "unknown");
+  shell_print(fd, "  uname       %s\r\n", r.uname_a[0] ? r.uname_a : "unavailable");
+  shell_print(fd, "  global   %02x%02x%02x%02x\r\n", r.global_sha[0], r.global_sha[1],
+              r.global_sha[2], r.global_sha[3]);
+  shell_print(fd, "  recovery %02x%02x%02x%02x\r\n", r.recovery_logical_sha[0],
+              r.recovery_logical_sha[1], r.recovery_logical_sha[2], r.recovery_logical_sha[3]);
+  shell_print(fd, "  boot     %02x%02x%02x%02x\r\n", r.boot_logical_sha[0],
+              r.boot_logical_sha[1], r.boot_logical_sha[2], r.boot_logical_sha[3]);
 }
 
 static void shell_ls(int fd, const char *path) {

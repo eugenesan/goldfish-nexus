@@ -63,6 +63,12 @@ static uint8_t *g_shm;
 static size_t g_shm_size;
 static uint32_t g_first_seq;
 static bool g_shm_first;
+/* Last camd frame_seq already copied to g_raw.  The UI tick runs at ~33 Hz
+ * while camd publishes at ~15-30 fps; reprocessing the same frame burns a
+ * core in QR decode/render and defeats AE's frame-based hysteresis (same
+ * guard as kern-nexus app_video_camera.c). */
+static uint32_t g_last_fseq;
+static bool g_have_fseq;
 
 static uint8_t *g_raw;
 static size_t g_raw_cap;
@@ -101,7 +107,6 @@ static char g_cam_err[48];
 #define AE_SATURATED 254
 #define AE_TOLERANCE 20
 #define AE_CLIP_PCT 3
-#define AE_VTS 0x09d6
 #define AE_SETTLE_MS 350
 #define AE_WARMUP_FRAMES 3
 
@@ -181,6 +186,7 @@ static void cam_shm_detach(void) {
     g_shm_size = 0;
   }
   g_shm_first = false;
+  g_have_fseq = false;
 }
 
 static int camd_connect(void) {
@@ -278,11 +284,6 @@ static int camd_frame_cmd(const uint8_t *cmd, size_t len) {
 
 static int camd_ctl_luma_gain(int gain) {
   uint8_t cmd[2] = {'G', (uint8_t)gain};
-  return camd_frame_cmd(cmd, sizeof(cmd));
-}
-
-static int camd_ctl_set_vts(int vts) {
-  uint8_t cmd[3] = {'V', (uint8_t)(vts >> 8), (uint8_t)vts};
   return camd_frame_cmd(cmd, sizeof(cmd));
 }
 
@@ -563,7 +564,10 @@ static bool cam_shm_attach(void) {
   return true;
 }
 
-static bool cam_read_latest(void) {
+/* Copy camd's latest published frame into g_raw.  new_only makes the
+ * frequent UI tick skip duplicate frames without sleeping; stills and
+ * bands pass false and may reuse the frame already in hand. */
+static bool cam_read_latest(bool new_only) {
   camd_keepalive();
   if (!g_shm && !cam_shm_attach())
     return false;
@@ -593,6 +597,8 @@ static bool cam_read_latest(void) {
       usleep(15000);
       continue;
     }
+    if (new_only && g_have_fseq && fseq == g_last_fseq)
+      return false;
     if (ysz > g_raw_cap) {
       if (g_raw) {
         scrub(g_raw, g_raw_cap);
@@ -609,6 +615,8 @@ static bool cam_read_latest(void) {
       continue;
     g_raw_w = (int)w;
     g_raw_h = (int)hh;
+    g_last_fseq = fseq;
+    g_have_fseq = true;
     return true;
   }
   return false;
@@ -714,6 +722,28 @@ static void render_full_frame(void) {
     x0 = (band_w - out_w) / 2;
     y0 = band_y0 + (band_h - out_h) / 2;
   }
+  /* The common mainline frame is a 1080x1080 square, unzoomed and
+   * unrotated.  The generic loop below reads a column of the sensor frame
+   * per output row (1080-byte stride), which misses cache on every pixel;
+   * tile the rotation so both source and destination stay in cache. */
+  if (square && !g_zoom && !g_rotated && out_w == w) {
+    const int rx0_off = y0;
+    for (int ty = 0; ty < out_h; ty += 32) {
+      int ty_end = ty + 32 < out_h ? ty + 32 : out_h;
+      for (int tx = 0; tx < out_w; tx += 32) {
+        int tx_end = tx + 32 < out_w ? tx + 32 : out_w;
+        for (int ox = tx; ox < tx_end; ox++) {
+          int ry = w - 1 - ox;
+          const uint8_t *srcrow = g_raw + (size_t)ry * w + rx0_off + ty;
+          for (int oy = ty; oy < ty_end; oy++)
+            g_full[(size_t)oy * out_w + ox] = srcrow[oy - ty];
+        }
+      }
+    }
+    g_full_w = out_w;
+    g_full_h = out_h;
+    return;
+  }
   for (int oy = 0; oy < out_h; oy++) {
     uint8_t *orow = g_full + (size_t)oy * out_w;
     int uy = y0 + oy;
@@ -763,31 +793,69 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
     g_connected_once = true;
     g_start_ms = (int)mono_ms();
   }
-  if (!cam_read_latest()) {
+  if (!cam_read_latest(true)) {
     int since = (int)mono_ms() - (g_ever_frame ? g_last_frame_ms : g_start_ms);
-    if (!g_cam_err[0] && since >= CAM_FRAME_TIMEOUT_MS)
+    if (since >= CAM_FRAME_TIMEOUT_MS && !g_cam_err[0])
       snprintf(g_cam_err, sizeof(g_cam_err), "No picture: check its cable");
     return nullptr;
   }
   g_cam_err[0] = 0;
   g_ever_frame = true;
   g_last_frame_ms = (int)mono_ms();
-  if (!ae_started) {
-#ifndef CAMD_V4L2
-    (void)camd_ctl_set_vts(AE_VTS);
-#endif
+  if (!ae_started)
     ae_start();
-  }
   ae_step(g_raw, (size_t)g_raw_w * (size_t)g_raw_h);
+  if (g_raw_w == g_raw_h) {
+    /* Mainline square frame: hand the raw sensor-orientation frame to the
+     * caller (native preview blit rotates/crops it; quirc is orientation
+     * invariant).  No rotation/crop copy in the hot path. */
+    *width = g_raw_w;
+    *height = g_raw_h;
+    return g_raw;
+  }
   render_full_frame();
   *width = g_full_w;
   *height = g_full_h;
   return g_full;
 }
 
+void platform_camera_preview_active(bool active) {
+  bsp_display_native_preview_set(active);
+}
+
+void platform_camera_preview_overlays(const int *rects, int nrects) {
+  bsp_display_native_preview_overlays(rects, nrects);
+}
+
+bool platform_camera_preview_present(const uint8_t *frame, int width,
+                                     int height) {
+  if (!frame || width <= 0 || width != height)
+    return false;
+  /* Upright 4:3 band of the square frame (see render_full_frame), with
+   * the centre half in both axes when zoomed.  The BSP rotates the raw
+   * square 90 deg CW into this crop and blits it 1:1 into the physical
+   * preview rect (logical 0,48 240x180 at 4.5x). */
+  int band_h = (width * 3) / 4;
+  if (band_h > height)
+    band_h = height;
+  int band_y0 = (height - band_h) / 2;
+  int crop_x = 0, crop_y = band_y0, crop_w = width, crop_h = band_h;
+  if (g_zoom) {
+    crop_w = width / 2;
+    crop_h = band_h / 2;
+    crop_x = (width - crop_w) / 2;
+    crop_y = band_y0 + (band_h - crop_h) / 2;
+  }
+  bsp_display_native_preview_frame(frame, width, height, crop_x, crop_y,
+                                   crop_w, crop_h, 0, 48, PREV_W, PREV_H,
+                                   g_rotated);
+  return true;
+}
+
 const char *platform_camera_error() { return g_cam_err[0] ? g_cam_err : nullptr; }
 
 void platform_camera_stop() {
+  bsp_display_native_preview_set(false);
   g_cam_started = false;
   g_connected_once = false;
   ae_started = false;
@@ -807,7 +875,7 @@ void platform_camera_stop() {
 
 uint8_t *platform_camera_still(int *width, int *height, size_t *room) {
   g_still_held = false;
-  if (!cam_read_latest())
+  if (!cam_read_latest(false))
     return nullptr;
   bool old_zoom = g_zoom;
   g_zoom = false; /* scan seed's still is always the full view */
@@ -831,7 +899,7 @@ bool platform_camera_band(int y0, int rows, uint8_t *buf) {
     return false;
   /* A fresh picture of the same view for each strip band (wakes the camera
    * again if platform_camera_stop ran in between). */
-  if (!cam_read_latest())
+  if (!cam_read_latest(false))
     return false;
   bool old_zoom = g_zoom;
   g_zoom = false;

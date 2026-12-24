@@ -4601,10 +4601,13 @@ static void kern_camera_quiesce(void)
 	kern_camera_log("[camera] quiesce begin h=%u\n", isp_stream_handle);
 	cam_quiesce_cancel = 0;
 	/* Grace window: a camera page sends SIGUSR2, which cancels the
-	 * quiesce entirely and avoids an out-of-phase pipeline restart. */
+	 * quiesce entirely and avoids an out-of-phase pipeline restart.
+	 * Keep this short: the sensor keeps streaming (and drawing power)
+	 * while we wait, so a 1 s window is enough to catch a page that
+	 * immediately reconnects, and a later page cold-starts camd. */
 	{
 		int i;
-		for (i = 0; i < 150; i++) {
+		for (i = 0; i < 10; i++) {
 			if (cam_quiesce_cancel) {
 				kern_camera_log("[camera] quiesce cancelled\n");
 				quiescing = 0;

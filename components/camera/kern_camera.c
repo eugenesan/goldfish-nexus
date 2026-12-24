@@ -158,7 +158,7 @@ int kern_camera_run_child(void)
 		(char *)"camd",
 		(char *)"1640", (char *)"1232", (char *)"0x40000000",
 		(char *)"rear", (char *)"0",
-		(char *)"/lib/firmware/cpp_firmware_v1_2_0.fw",
+		(char *)"-",   /* no CPP firmware on the 7.3 V4L2 path */
 		(char *)"2", (char *)"binned", (char *)"cfg",
 		(char *)"nocycle", (char *)"0", (char *)"0x2b",
 		(char *)"0", (char *)"0", (char *)"300", (char *)"0",

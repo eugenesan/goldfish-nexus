@@ -2,8 +2,9 @@
 
 The MSM8974 camera pipeline from the Krux port.  Source:
 `krux-nexus/cam` at commit `a782afb` (camd.c) and the matching headers;
-`fw/cpp_firmware_v1_2_0.fw` is the vendor blob (16 KB, CPP FW version
-0x10020003).
+In goldfish-nexus the vendor CPP blob `fw/cpp_firmware_v1_2_0.fw` is
+dropped: Linux 7.3 uses the mainline V4L2/CAMSS RAW backend, which needs
+no CPP firmware.  (Upstream kern-nexus keeps the blob for its 3.4 path.)
 
 This is copied as the reference implementation, **not yet compiled** into
 the port.  The first integration task is to refactor `camd.c`'s `main()`

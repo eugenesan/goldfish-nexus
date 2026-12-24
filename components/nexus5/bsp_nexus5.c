@@ -286,7 +286,11 @@ void lvgl_port_flush_ready(lv_display_t *disp) { (void)disp; }
  * source-index maps, avoiding per-pixel 64-bit divisions.  The custom touch
  * mapping below maps the same canvas back to 240x320. */
 #define GF_UI_W 240
+#ifdef GOLDFISH_NEXUS_TARGET
+#define GF_UI_H 426
+#else
 #define GF_UI_H 320
+#endif
 static uint32_t logical_buf[GF_UI_W * GF_UI_H];
 
 /* Fit the 3:4 logical screen to the full panel width (1080x1440 on the
@@ -295,6 +299,15 @@ static uint32_t logical_buf[GF_UI_W * GF_UI_H];
  * too-small 3x trial. */
 static void ui_canvas_rect(uint32_t fw, uint32_t fh, uint32_t *x0, uint32_t *y0,
                            uint32_t *cw, uint32_t *ch) {
+#ifdef GOLDFISH_NEXUS_TARGET
+  /* Target logical resolution is 240x426: use the whole panel (4.5x wide,
+   * 4.507x tall, indistinguishable from uniform), so no letterbox bars. */
+  *x0 = 0;
+  *y0 = 0;
+  *cw = fw;
+  *ch = fh;
+  return;
+#endif
   uint32_t w = fw;
   uint32_t h = (uint32_t)(((uint64_t)fw * GF_UI_H) / GF_UI_W);
   if (h == 0)
@@ -313,6 +326,203 @@ static void ui_canvas_rect(uint32_t fw, uint32_t fh, uint32_t *x0, uint32_t *y0,
 
 static uint16_t s_xmap[1920], s_ymap[1920];
 static uint32_t s_map_fw, s_map_fh, s_map_cw, s_map_ch;
+static uint32_t s_line[1920];
+
+/* Native camera preview state (see esp-bsp.h).  The pending frame points
+ * at the platform's raw camera buffer; it is only read during a flush on
+ * the LVGL thread, before the next frame acquisition overwrites it. */
+static bool s_np_active;
+static bool s_np_valid;
+static const unsigned char *s_np_src;
+static int s_np_sw, s_np_sh;
+static int s_np_cx, s_np_cy, s_np_cw, s_np_ch;
+static int s_np_dx, s_np_dy, s_np_dw, s_np_dh;
+static bool s_np_flip;
+static int s_np_overlays[16][4];
+static int s_np_noverlays;
+static uint16_t s_np_xmap[1920], s_np_ymap[1920];
+static int s_np_map_cw, s_np_map_ch, s_np_map_pw, s_np_map_ph;
+static bool s_np_map_flip;
+
+void bsp_display_native_preview_set(bool active) {
+  s_np_active = active;
+  if (!active) {
+    s_np_valid = false;
+    s_np_src = NULL;
+    s_np_noverlays = 0;
+  }
+}
+
+void bsp_display_native_preview_overlays(const int *rects, int nrects) {
+  if (!rects || nrects <= 0) {
+    s_np_noverlays = 0;
+    return;
+  }
+  if (nrects > 16)
+    nrects = 16;
+  s_np_noverlays = nrects;
+  for (int i = 0; i < nrects; i++) {
+    s_np_overlays[i][0] = rects[i * 4 + 0];
+    s_np_overlays[i][1] = rects[i * 4 + 1];
+    s_np_overlays[i][2] = rects[i * 4 + 2];
+    s_np_overlays[i][3] = rects[i * 4 + 3];
+  }
+}
+
+void bsp_display_native_preview_frame(const unsigned char *src, int src_w,
+                                      int src_h, int crop_x, int crop_y,
+                                      int crop_w, int crop_h, int dst_x,
+                                      int dst_y, int dst_w, int dst_h,
+                                      bool flip180) {
+  s_np_src = src;
+  s_np_sw = src_w;
+  s_np_sh = src_h;
+  s_np_cx = crop_x;
+  s_np_cy = crop_y;
+  s_np_cw = crop_w;
+  s_np_ch = crop_h;
+  s_np_dx = dst_x;
+  s_np_dy = dst_y;
+  s_np_dw = dst_w;
+  s_np_dh = dst_h;
+  s_np_flip = flip180;
+  s_np_valid = src != NULL && src_w > 0 && src_h > 0 && crop_w > 0 &&
+             crop_h > 0 && dst_w > 0 && dst_h > 0;
+}
+
+static void np_logical_rect_to_phys(int lx, int ly, int lw, int lh,
+                                    uint32_t x0, uint32_t y0, uint32_t cw,
+                                    uint32_t ch, uint32_t *px, uint32_t *py,
+                                    uint32_t *pw, uint32_t *ph) {
+  *px = x0 + (uint32_t)(((uint64_t)(lx > 0 ? lx : 0) * cw) / GF_UI_W);
+  *py = y0 + (uint32_t)(((uint64_t)(ly > 0 ? ly : 0) * ch) / GF_UI_H);
+  *pw = (uint32_t)(((uint64_t)(lw > 0 ? lw : 0) * cw) / GF_UI_W);
+  *ph = (uint32_t)(((uint64_t)(lh > 0 ? lh : 0) * ch) / GF_UI_H);
+  if (!*pw)
+    *pw = 1;
+  if (!*ph)
+    *ph = 1;
+}
+
+/* Blit the pending native camera frame into fb0 (called from the LVGL
+ * flush, after the logical screen has been scaled).  Registered overlay
+ * rects are skipped so the LVGL corner brackets / zoom chip already
+ * scaled there stay visible and solid over the live picture. */
+static void np_blit_in_flush(const uint32_t *logical_src, bool swap,
+                             uint32_t fw, uint32_t fh, uint32_t x0,
+                             uint32_t y0, uint32_t cw, uint32_t ch) {
+  if (!s_np_active || !s_np_valid || !s_np_src || !s_fb_map || !s_fb_stride)
+    return;
+  uint32_t px, py, pw, ph;
+  np_logical_rect_to_phys(s_np_dx, s_np_dy, s_np_dw, s_np_dh, x0, y0, cw, ch,
+                          &px, &py, &pw, &ph);
+  if (px >= fw || py >= fh)
+    return;
+  if (pw > fw - px)
+    pw = fw - px;
+  if (ph > fh - py)
+    ph = fh - py;
+  if (pw > 1920)
+    pw = 1920;
+  if (ph > 1920)
+    ph = 1920;
+  if (s_np_cw != s_np_map_cw || s_np_ch != s_np_map_ch ||
+      (int)pw != s_np_map_pw || (int)ph != s_np_map_ph ||
+      s_np_flip != s_np_map_flip) {
+    for (uint32_t dx = 0; dx < pw; dx++) {
+      uint32_t sx = (uint32_t)(((uint64_t)dx * (uint32_t)s_np_cw) / pw);
+      if (s_np_flip)
+        sx = (uint32_t)s_np_cw - 1 - sx;
+      s_np_xmap[dx] = (uint16_t)(s_np_cx + (int)sx);
+    }
+    for (uint32_t dy = 0; dy < ph; dy++) {
+      uint32_t sy = (uint32_t)(((uint64_t)dy * (uint32_t)s_np_ch) / ph);
+      if (s_np_flip)
+        sy = (uint32_t)s_np_ch - 1 - sy;
+      s_np_ymap[dy] = (uint16_t)(s_np_cy + (int)sy);
+    }
+    s_np_map_cw = s_np_cw;
+    s_np_map_ch = s_np_ch;
+    s_np_map_pw = (int)pw;
+    s_np_map_ph = (int)ph;
+    s_np_map_flip = s_np_flip;
+  }
+  uint32_t *fb = (uint32_t *)s_fb_map;
+  int stride_px = (int)(s_fb_stride / 4);
+  /* Physical overlay rects: the blit skips these (the logical scale above
+   * already wrote the LVGL corners/chip there), so overlays never flicker. */
+  uint32_t ovx[16], ovy[16], ovw[16], ovh[16];
+  int nov = 0;
+  if (s_np_noverlays > 0) {
+    nov = s_np_noverlays;
+    for (int r = 0; r < nov; r++) {
+      np_logical_rect_to_phys(s_np_overlays[r][0], s_np_overlays[r][1],
+                              s_np_overlays[r][2], s_np_overlays[r][3], x0, y0,
+                              cw, ch, &ovx[r], &ovy[r], &ovw[r], &ovh[r]);
+    }
+  }
+  enum { TILE = 32 };
+  for (uint32_t by = 0; by < ph; by += TILE) {
+    uint32_t bh = ph - by < TILE ? ph - by : TILE;
+    for (uint32_t bx = 0; bx < pw; bx += TILE) {
+      uint32_t bw = pw - bx < TILE ? pw - bx : TILE;
+      uint32_t tx0 = px + bx, ty0 = py + by;
+      bool skip_tile = false, partial = false;
+      for (int r = 0; r < nov; r++) {
+        uint32_t ox1 = ovx[r] + ovw[r], oy1 = ovy[r] + ovh[r];
+        if (tx0 >= ovx[r] && ty0 >= ovy[r] && tx0 + bw <= ox1 &&
+            ty0 + bh <= oy1) {
+          skip_tile = true;
+          break;
+        }
+        if (tx0 < ox1 && tx0 + bw > ovx[r] && ty0 < oy1 && ty0 + bh > ovy[r])
+          partial = true;
+      }
+      if (skip_tile)
+        continue;
+      for (uint32_t j = 0; j < bh; j++) {
+        uint32_t *drow = fb + (size_t)(ty0 + j) * stride_px + tx0;
+        int uy = s_np_ymap[by + j];
+        if (uy < 0)
+          uy = 0;
+        if (uy >= s_np_sw)
+          uy = s_np_sw - 1;
+        for (uint32_t i = 0; i < bw; i++) {
+          if (partial) {
+            uint32_t ax = tx0 + i, ay = ty0 + j;
+            bool in_ov = false;
+            for (int r = 0; r < nov; r++) {
+              if (ax >= ovx[r] && ax < ovx[r] + ovw[r] && ay >= ovy[r] &&
+                  ay < ovy[r] + ovh[r]) {
+                in_ov = true;
+                break;
+              }
+            }
+            if (in_ov)
+              continue;
+          }
+          int ux = s_np_xmap[bx + i];
+          if (ux < 0)
+            ux = 0;
+          if (ux >= s_np_sh)
+            ux = s_np_sh - 1;
+          int sx = uy;
+          int sy = s_np_sw - 1 - ux;
+          if (sx < 0)
+            sx = 0;
+          if (sx >= s_np_sw)
+            sx = s_np_sw - 1;
+          if (sy < 0)
+            sy = 0;
+          if (sy >= s_np_sh)
+            sy = s_np_sh - 1;
+          unsigned v = s_np_src[(size_t)sy * s_np_sw + sx];
+          drow[i] = (uint32_t)v * 0x00010101u;
+        }
+      }
+    }
+  }
+}
 
 static void flush_scale_cb(lv_display_t *disp, const lv_area_t *area,
                            uint8_t *px_map) {
@@ -339,18 +549,34 @@ static void flush_scale_cb(lv_display_t *disp, const lv_area_t *area,
       s_map_ch = ch;
     }
     const uint32_t *src = (const uint32_t *)px_map;
+    const bool swap = !s_msmfb_gone;
+    uint32_t last_sy = UINT32_MAX;
     for (uint32_t dy = 0; dy < s_map_ch; dy++) {
-      const uint32_t *srow = src + (size_t)s_ymap[dy] * GF_UI_W;
+      uint32_t sy = s_ymap[dy];
+      if (sy != last_sy) {
+        /* Horizontal scale one logical row into a line buffer, then
+         * memcpy it to every physical row this source row covers.  At
+         * 4.5x the old per-physical-pixel loop did 4.5x the source-map
+         * lookups and scalar stores; a camera preview repaint now costs a
+         * fraction of a core instead of most of one. */
+        const uint32_t *srow = src + (size_t)sy * GF_UI_W;
+        if (!swap) {
+          for (uint32_t dx = 0; dx < s_map_cw; dx++)
+            s_line[dx] = srow[s_xmap[dx]];
+        } else {
+          for (uint32_t dx = 0; dx < s_map_cw; dx++) {
+            uint32_t px = srow[s_xmap[dx]];
+            s_line[dx] = (px & 0xFF00FF00u) | ((px & 0x00FF0000u) >> 16) |
+                         ((px & 0x000000FFu) << 16);
+          }
+        }
+        last_sy = sy;
+      }
       uint32_t *drow = (uint32_t *)((char *)s_fb_map +
                                     (size_t)(y0 + dy) * s_fb_stride) + x0;
-      for (uint32_t dx = 0; dx < s_map_cw; dx++) {
-        uint32_t px = srow[s_xmap[dx]];
-        if (!s_msmfb_gone)
-          px = (px & 0xFF00FF00u) | ((px & 0x00FF0000u) >> 16) |
-               ((px & 0x000000FFu) << 16);
-        drow[dx] = px;
-      }
+      memcpy(drow, s_line, (size_t)s_map_cw * sizeof(uint32_t));
     }
+    np_blit_in_flush(src, swap, fw, fh, x0, y0, cw, ch);
   }
   lv_display_flush_ready(disp);
 }
