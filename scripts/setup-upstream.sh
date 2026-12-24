@@ -49,13 +49,18 @@ if [ ! -e goldfish/.git ]; then
             echo "setup-upstream: gitlink $target not fetchable from fork yet;" >&2
             echo "  re-applying local patches from outer history (recreated SHAs will differ until fork master is pushed)" >&2
             patches="$(mktemp -d "${TMPDIR:-/tmp}/nexus-patches.XXXXXX")"
-            git format-patch --binary -o "$patches" 1bcff9d..HEAD -- firmware/
+            # End the range before the migration commit that deleted the
+            # in-tree firmware/ (its patches would empty the tree again).
+            del="$(git log --format=%H --diff-filter=D -1 -- firmware/platformio.ini)"
+            range_end="${del:+$del^}"
+            git format-patch --binary -o "$patches" 1bcff9d..${range_end:-HEAD} -- firmware/
             git -C goldfish am --3way "$patches"/*.patch
             rm -rf -- "$patches"
             # Recreate the post-migration path fix (goldfish/firmware is one
             # level deeper than the old firmware/ layout):
             if grep -q 'join(project_dir, "..")' goldfish/firmware/nexus_stack.py; then
                 sed -i 's|join(project_dir, "..")|join(project_dir, "..", "..")|' goldfish/firmware/nexus_stack.py
+                sed -i 's|# Sources live in ../../components|# Sources live in ../../../components|' goldfish/firmware/nexus_stack.py
                 sed -i 's|-I../components/nexus5|-I../../components/nexus5|' goldfish/firmware/platformio.ini
                 git -C goldfish add firmware/nexus_stack.py firmware/platformio.ini
                 git -C goldfish commit -q -m "goldfish-nexus: fix component paths for goldfish/firmware layout"
