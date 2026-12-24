@@ -2,7 +2,7 @@
 
 Separate project bootstrapping [Goldfish](https://github.com/getAlby/goldfish)
 (`ea64363`, stateless native-segwit signer) onto the LG Nexus 5 as parallel
-bare images (`goldfish-nexus-bare-7.3-{dev,release}.img`), borrowing
+bare images (`goldfish-nexus-bare-{dev,release}.img`), borrowing
 platform code and knowledge from kern-nexus. Not a component inside
 kern-nexus; kern images stay untouched and default.
 
@@ -29,7 +29,7 @@ dev image; see `docs/status.md` for verification and remaining gaps:
   `goldfish` target entry/platform/CMake files.
 - `artifacts/downloads/` — persistent SHA-256-pinned source archives
   (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`, mbedTLS
-  3.6.7, busybox 1.36.1, e2fsprogs 1.47.2) (ignored by git).
+  3.6.7, busybox 1.36.1) (ignored by git).
 - Upstream tracking uses a submodule: `goldfish/` is a sparse (firmware/
   only), blobless, single-branch clone of our fork
   (`eugenesan/goldfish`, branch `master`) with `upstream`
@@ -65,7 +65,7 @@ PYTHON=$(bash scripts/setup-e2e.sh) \
 
 # Nexus 5 (shared ../linux kernel tree; dev image via fastboot boot, never flash boot)
 bash scripts/build-image.sh --dev
-fastboot boot artifacts/goldfish-nexus-bare-7.3-dev.img
+fastboot boot artifacts/goldfish-nexus-bare-dev.img
 ```
 
 `DISPLAY=:51 bash scripts/run-sim.sh` opens the interactive 240×320 X11

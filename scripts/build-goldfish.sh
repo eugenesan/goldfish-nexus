@@ -6,7 +6,7 @@
 # Target kernel is Linux 7.3 only (LTS, supported until end of 2028), using
 # the mainline V4L2 camd camera backend.  --dev (default) enables the bare
 # serial shell; --release disables it.  The resulting static ARM binary is
-# copied to $GOLDFISH_NEXUS_BUILD/goldfish-nexus-<variant>-7.3 and printed.
+# copied to $GOLDFISH_NEXUS_BUILD/goldfish-nexus-<variant> and printed.
 # Env: GOLDFISH_NEXUS_* roots, JOBS, CCACHE_DISABLE.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,9 +31,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-KERNEL_KIND="7.3"
-BUILD_DIR="$GOLDFISH_NEXUS_BUILD/gf-7.3-$VARIANT"
-OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT-7.3}"
+BUILD_DIR="$GOLDFISH_NEXUS_BUILD/gf-$VARIANT"
+OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT}"
 
 if [ "$CLEAN" = "1" ]; then
     gf_clean_target "$BUILD_DIR" "$OUT"

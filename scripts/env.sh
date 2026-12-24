@@ -65,14 +65,11 @@ GF_MBEDTLS_VERSION="3.6.7"
 GF_MBEDTLS_TARBALL="mbedtls-$GF_MBEDTLS_VERSION.tar.bz2"
 GF_MBEDTLS_SHA256="a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6"
 
-# busybox / e2fsck (same pinned archives as kern-nexus) carried in the bare
-# initramfs as /bin/busybox (dev shell) and /sbin/fsck.ext2 (persist wipe).
+# busybox (same pinned archive as kern-nexus) carried in the bare
+# initramfs as /bin/busybox (dev shell).
 GF_BUSYBOX_VERSION="1.36.1"
 GF_BUSYBOX_TARBALL="busybox-$GF_BUSYBOX_VERSION.tar.bz2"
 GF_BUSYBOX_SHA256="b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
-GF_E2FSPROGS_VERSION="1.47.2"
-GF_E2FSPROGS_TARBALL="e2fsprogs-$GF_E2FSPROGS_VERSION.tar.xz"
-GF_E2FSPROGS_SHA256="08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c"
 
 GOLDFISH_NEXUS_LVGL_DIR="${GOLDFISH_NEXUS_LVGL_DIR:-$GOLDFISH_NEXUS_DEPS/lvgl-$GF_LVGL_VERSION}"
 GOLDFISH_NEXUS_LIBWALLY_DIR="${GOLDFISH_NEXUS_LIBWALLY_DIR:-$GOLDFISH_NEXUS_DEPS/libwally-core}"
@@ -91,7 +88,6 @@ export ROOT GOLDFISH_NEXUS_TMP GOLDFISH_NEXUS_ARTIFACTS \
     GF_SECP_COMMIT GF_SECP_TARBALL GF_SECP_SHA256 \
     GF_MBEDTLS_VERSION GF_MBEDTLS_TARBALL GF_MBEDTLS_SHA256 \
     GF_BUSYBOX_VERSION GF_BUSYBOX_TARBALL GF_BUSYBOX_SHA256 \
-    GF_E2FSPROGS_VERSION GF_E2FSPROGS_TARBALL GF_E2FSPROGS_SHA256 \
     GOLDFISH_NEXUS_LVGL_DIR GOLDFISH_NEXUS_LIBWALLY_DIR \
     GOLDFISH_NEXUS_MBEDTLS_HOST GOLDFISH_NEXUS_MBEDTLS_ARM \
     GOLDFISH_NEXUS_GENERATED_INCLUDE GOLDFISH_NEXUS_PIO_VENV \
@@ -141,7 +137,6 @@ gf_clean_generated_roots() {
 # branch qcom-msm8974-7.3.y-wipe.  The tree must be at that branch tip with no
 # tracked modifications (KERNEL_ALLOW_DIRTY=1 overrides).
 gf_kernel_resolve_tree() {
-    KERNEL_KIND="7.3"
     KERNEL_BRANCH="qcom-msm8974-7.3.y-wipe"
     local root="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
     KERNEL_TREE="${KERNEL_TREE:-$root/../linux}"
@@ -169,5 +164,5 @@ gf_kernel_resolve_tree() {
         git -C "$KERNEL_TREE" status --short
         return 1
     fi
-    export KERNEL_TREE KERNEL_KIND KERNEL_BRANCH
+    export KERNEL_TREE KERNEL_BRANCH
 }

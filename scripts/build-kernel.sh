@@ -39,7 +39,7 @@ done
 
 gf_kernel_resolve_tree || exit 1
 
-OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare-7.3}"
+OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare}"
 CFG="$ROOT/components/nexus5/kernel-configs/7.3.config"
 
 CROSS="${CROSS:-arm-linux-gnueabihf-}"
@@ -67,8 +67,8 @@ fi
 
 [ -f "$CFG" ] || { echo "no kernel config at $CFG" >&2; exit 1; }
 cp -f "$CFG" "$OUT/.config"
-echo "kernel($KERNEL_KIND): tree $KERNEL_TREE (branch $KERNEL_BRANCH)"
-echo "kernel($KERNEL_KIND): config $CFG -> $OUT"
+echo "kernel(7.3): tree $KERNEL_TREE (branch $KERNEL_BRANCH)"
+echo "kernel(7.3): config $CFG -> $OUT"
 make "${MAKE_ARGS[@]}" olddefconfig >"$OUT.config.log" 2>&1 \
     || { tail -25 "$OUT.config.log"; exit 1; }
 
@@ -87,7 +87,7 @@ if [ -n "$banned" ]; then
 fi
 
 if [ "$CONFIG_ONLY" = "1" ]; then
-    echo "kernel($KERNEL_KIND): config only -> $OUT/.config"
+    echo "kernel(7.3): config only -> $OUT/.config"
     exit 0
 fi
 
@@ -102,4 +102,4 @@ cat "$ZIMAGE" "$DTB" > "$OUT/arch/arm/boot/zImage-dtb"
     echo "missing $OUT/arch/arm/boot/zImage-dtb (see $OUT.build.log)" >&2
     exit 1
 }
-echo "kernel($KERNEL_KIND): $OUT/arch/arm/boot/zImage-dtb"
+echo "kernel(7.3): $OUT/arch/arm/boot/zImage-dtb"

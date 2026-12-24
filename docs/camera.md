@@ -2,7 +2,7 @@
 
 Borrowed in-process camd (`components/camera/`, always `CAMD_V4L2=1` on
 7.3; the 3.4 transport branches are compiled out) publishes centred
-1080x1080 luma frames to the `/tmp/kern/frame` seqlock at ~13 fps.
+1080x1080 luma frames to the `/tmp/goldfish/frame` seqlock at ~13 fps.
 Everything downstream mirrors kern-nexus's scanner split:
 
 ```

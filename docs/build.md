@@ -9,7 +9,7 @@ live in the checkout's `artifacts/downloads/` (see `artifacts/README.md`,
 ## Host (simulator-first)
 
 ```sh
-bash scripts/build-deps.sh        # pinned LVGL/libwally/mbedTLS/busybox/e2fsck
+bash scripts/build-deps.sh        # pinned LVGL/libwally/mbedTLS/busybox
 bash scripts/build-sim.sh         # -> $GOLDFISH_NEXUS_TMP/artifacts/build/pio/sim/program
 bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
 bash scripts/run-sim.sh --shots   # 223 deterministic PPM frames
@@ -30,15 +30,15 @@ through `scripts/build-kernel.sh` (branch
 (`components/goldfish/`).
 
 ```sh
-bash scripts/build-image.sh --dev       # goldfish-nexus-bare-7.3-dev.img
-bash scripts/build-image.sh --release   # goldfish-nexus-bare-7.3-release.img
+bash scripts/build-image.sh --dev       # goldfish-nexus-bare-dev.img
+bash scripts/build-image.sh --release   # goldfish-nexus-bare-release.img
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev   # reuse the built kernel
-fastboot boot artifacts/goldfish-nexus-bare-7.3-dev.img   # dev: NEVER flash boot
+fastboot boot artifacts/goldfish-nexus-bare-dev.img   # dev: NEVER flash boot
 ```
 
 Release images are delivered to `recovery` only, and only when told.
 Dev images include the bare serial shell, busybox, `--selftest`
-(`vectors`, `cam`, `sk <PIN>`) and `/tmp/kern/ui_cmd` FIFO hooks
+(`vectors`, `cam`, `sk <PIN>`) and `/tmp/goldfish/ui_cmd` FIFO hooks
 (`goto`, `screen`, `short`, `long`, `scanstats`, `preview`, SeedKeeper
 flow commands).  Start the delivered signer only from a complete
 power-off with USB disconnected; heavy dev uses no-wipe kernels.
@@ -74,7 +74,6 @@ git add goldfish && git commit -m "firmware: bump submodule"   # outer gitlink
 # portable commits from master, push a topic branch to the fork, open PR.
 ```
 
-Until fork `master` is pushed from a machine with SSH credentials,
-`.gitmodules` uses the HTTPS fork URL and `setup-upstream.sh` re-applies
-the local patches on fresh clones.  Full rationale/history:
-`provenance.md`.
+`.gitmodules` uses the HTTPS fork URL until fork `master` is pushed
+from a machine with SSH credentials, then flip it to SSH +
+`git submodule sync goldfish`.  Full rationale/history: `provenance.md`.

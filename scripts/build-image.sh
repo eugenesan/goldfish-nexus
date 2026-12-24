@@ -9,18 +9,18 @@
 #
 # Target kernel is Linux 7.3 only (LTS, supported until end of 2028) from the
 # shared ../linux tree (KERNEL_TREE), branch qcom-msm8974-7.3.y-wipe.
-#   --dev      shell + busybox, wipe-enabled kernel
-#              (default) -> artifacts/goldfish-nexus-bare-7.3-dev.img(+.manifest)
-#   --release  no shell, no busybox shell, wipe-enabled kernel
-#              -> artifacts/goldfish-nexus-bare-7.3-release.img(+.manifest)
+#   --dev      shell + busybox
+#              (default) -> artifacts/goldfish-nexus-bare-dev.img(+.manifest)
+#   --release  no shell, no busybox
+#              -> artifacts/goldfish-nexus-bare-release.img(+.manifest)
 #   --autostart  skip the Vol+ gate (dev default; --no-autostart re-enables)
-#   --no-publish build only into $GOLDFISH_NEXUS_BUILD/boot-goldfish-bare-7.3-{dev,release}.img
+#   --no-publish build only into $GOLDFISH_NEXUS_BUILD/boot-goldfish-bare-{dev,release}.img
 #   --clean  wipe this variant's kernel out dir, goldfish build dir,
 #            ramdisk work dir and the ARM dep installs first, then build
 #            from source.  Sibling entries below artifacts/ are preserved.
 #
-# Env still honored: KERNEL_TREE, KERNEL_ALLOW_DIRTY, GF_BARE_PERSIST,
-# GF_BARE_GATE_MS, SKIP_KERNEL, SKIP_GOLDFISH, JOBS.  The dev image is for
+# Env still honored: KERNEL_TREE, KERNEL_ALLOW_DIRTY, GF_BARE_GATE_MS,
+# SKIP_KERNEL, SKIP_GOLDFISH, JOBS.  The dev image is for
 # `fastboot boot` testing; never flash it.  Release images go to recovery.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,7 +46,6 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-KERNEL_KIND="7.3"
 export KERNEL_BRANCH="qcom-msm8974-7.3.y-wipe"
 if [ "$VARIANT" = "release" ]; then
     if [ "${BARE_AUTOSTART:-0}" = "1" ]; then
@@ -60,13 +59,12 @@ else
     export BARE_AUTOSTART="${BARE_AUTOSTART:-1}"
 fi
 
-KSUFFIX="-$KERNEL_KIND"
-PUBLISH_NAME="bare-$KERNEL_KIND-$VARIANT"
-KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$GOLDFISH_NEXUS_BUILD/ko-bare$KSUFFIX}"
-GOLDFISH_BIN="$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT-$KERNEL_KIND"
-GOLDFISH_BUILD_DIR="$GOLDFISH_NEXUS_BUILD/gf$KSUFFIX-$VARIANT"
-WORK="$GOLDFISH_NEXUS_BUILD/bare-rd$KSUFFIX-$VARIANT"
-OUT="$GOLDFISH_NEXUS_BUILD/boot-goldfish-bare$KSUFFIX-${VARIANT}.img"
+PUBLISH_NAME="bare-$VARIANT"
+KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$GOLDFISH_NEXUS_BUILD/ko-bare}"
+GOLDFISH_BIN="$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT"
+GOLDFISH_BUILD_DIR="$GOLDFISH_NEXUS_BUILD/gf-$VARIANT"
+WORK="$GOLDFISH_NEXUS_BUILD/bare-rd-$VARIANT"
+OUT="$GOLDFISH_NEXUS_BUILD/boot-goldfish-bare-${VARIANT}.img"
 MANIFEST="$OUT.manifest"
 
 if [ "$CLEAN" = "1" ]; then
@@ -75,8 +73,8 @@ if [ "$CLEAN" = "1" ]; then
         SKIP_KERNEL=0; SKIP_GOLDFISH=0
     fi
     gf_clean_target "$KERNEL_OUT_BARE" "$GOLDFISH_BUILD_DIR" "$WORK" \
-        "$GOLDFISH_NEXUS_BUILD/busybox-armhf" "$GOLDFISH_NEXUS_BUILD/fsck-armhf" \
-        "$GOLDFISH_NEXUS_BUILD/busybox-src" "$GOLDFISH_NEXUS_BUILD/e2fsprogs-src" \
+        "$GOLDFISH_NEXUS_BUILD/busybox-armhf" \
+        "$GOLDFISH_NEXUS_BUILD/busybox-src" \
         "$GOLDFISH_BIN" "$OUT"
     bash "$ROOT/scripts/build-deps.sh" --only arm --clean >/dev/null
 fi
@@ -89,7 +87,7 @@ if [ "${SKIP_KERNEL:-0}" != "1" ]; then
 fi
 KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
-echo "bare kernel: $KERNEL_KIND ($VARIANT)"
+echo "bare kernel: 7.3 ($VARIANT)"
 
 if [ "${SKIP_GOLDFISH:-0}" != "1" ]; then
     bash scripts/build-goldfish.sh "--$VARIANT"
@@ -118,19 +116,14 @@ nod /dev/zero 666 0 0 c 1 5
 nod /dev/urandom 666 0 0 c 1 9
 nod /dev/kmsg 666 0 0 c 1 11
 dir /data 755 0 0
-dir /data/kern 700 0 0
 dir /data/local 755 0 0
 dir /data/local/tmp 755 0 0
 dir /tmp 755 0 0
-dir /tmp/kern 700 0 0
+dir /tmp/goldfish 700 0 0
 file /init $GOLDFISH_BIN 755 0 0
 EOL
 
 BUSYBOX_BIN="$GOLDFISH_NEXUS_BUILD/busybox-armhf"
-FSCK_BIN="$GOLDFISH_NEXUS_BUILD/fsck-armhf"
-if [ "${BARE_BUSYBOX:-1}" = "1" ] && [ ! -x "$FSCK_BIN" ]; then
-    bash "$ROOT/scripts/build-fsck.sh"
-fi
 if [ "${BARE_BUSYBOX:-1}" = "1" ]; then
     [ -x "$BUSYBOX_BIN" ] || bash scripts/build-busybox.sh
     if [ -x "$BUSYBOX_BIN" ]; then
@@ -148,7 +141,7 @@ if [ "${BARE_BUSYBOX:-1}" = "1" ]; then
                            hexdump md5sum sha256sum base64 hostname reboot poweroff halt \
                            grep dd head tail od sed awk xargs find stat du df wc \
                            timeout truncate uptime sysctl top vi tar gunzip unzip \
-                           cpio hexedit i2cget i2cset devmem setsid seq yes rx sx mkfs.ext2 \
+                           cpio hexedit i2cget i2cset devmem setsid seq yes rx sx \
                            gzip zcat bzip2 bunzip2 bzcat xz unxz lzma unlzma xzcat lzcat \
                            hd strings stty tty clear reset less more tee cmp diff env \
                            printenv whoami which readlink realpath basename dirname expr \
@@ -158,30 +151,19 @@ if [ "${BARE_BUSYBOX:-1}" = "1" ]; then
                            fallocate fstrim test true false printf; do
                     echo "slink /bin/$app busybox 777 0 0"
                 done
-                if [ -x "$FSCK_BIN" ]; then
-                    echo "file /bin/fsck.ext2 $FSCK_BIN 755 0 0"
-                fi
             } >> "$LIST"
             echo "bare image: busybox included ($BUSYBOX_BIN)"
         else
-            {
-                echo "dir /sbin 755 0 0"
-                echo "file /sbin/busybox $BUSYBOX_BIN 755 0 0"
-                echo "slink /sbin/mkfs.ext2 busybox 777 0 0"
-                if [ -x "$FSCK_BIN" ]; then
-                    echo "file /sbin/fsck.ext2 $FSCK_BIN 755 0 0"
-                fi
-            } >> "$LIST"
-            echo "bare image: busybox mkfs/fsck-only included"
+            echo "bare image: release has no busybox (no shell, no storage tools)"
         fi
     fi
 fi
 
 "$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
 
-BARE_EXTRA_CMDLINE="kern_bare.persist=${GF_BARE_PERSIST:-cache}"
-[ "${BARE_AUTOSTART:-0}" = "1" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.autostart=1"
-[ -n "${GF_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.gate_ms=$GF_BARE_GATE_MS"
+BARE_EXTRA_CMDLINE=""
+[ "${BARE_AUTOSTART:-0}" = "1" ] && BARE_EXTRA_CMDLINE="goldfish_bare.autostart=1"
+[ -n "${GF_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE goldfish_bare.gate_ms=$GF_BARE_GATE_MS"
 echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
 PACK_ARGS=(--extra-cmdline "$BARE_EXTRA_CMDLINE")
 PACK_ARGS+=(--cmdline "console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7")
@@ -196,7 +178,7 @@ if [ "$image_size" -gt "$MAX_SIZE" ]; then
 fi
 {
     echo "image: $(basename "$OUT")"
-    echo "kernel: $KERNEL_KIND"
+    echo "kernel: 7.3 (qcom-msm8974-7.3.y-wipe)"
     echo "variant: $VARIANT"
     echo "sha256: $(sha256sum "$OUT" | cut -d" " -f1)"
     printf "pack_args:"

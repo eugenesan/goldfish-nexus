@@ -9,8 +9,8 @@ Historical bootstrap, Task 0 and Phase 1 reports are in `archive/`.
 |---|---|
 | upstream base | Goldfish `ea64363` via `goldfish/` submodule (fork `eugenesan/goldfish` master, MIT) |
 | kernel | Linux **7.3 only**, `qcom-msm8974-7.3.y-wipe` (declared LTS through end of 2028), shared `../linux` tree |
-| dev image | `artifacts/goldfish-nexus-bare-7.3-dev.img` (`fastboot boot` only; never flash `boot`) |
-| release image | `artifacts/goldfish-nexus-bare-7.3-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
+| dev image | `artifacts/goldfish-nexus-bare-dev.img` (`fastboot boot` only; never flash `boot`) |
+| release image | `artifacts/goldfish-nexus-bare-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
 | host baseline | 182 unit tests, 123 e2e tests, 223 deterministic screenshot frames |
 
 ## What works
@@ -48,7 +48,7 @@ bash scripts/run-tests.sh                    # 182 unit tests
 bash scripts/run-sim.sh --shots              # 223 deterministic frames
 PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
-fastboot boot artifacts/goldfish-nexus-bare-7.3-dev.img   # never flash boot
+fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
 /init --selftest vectors                     # 166 unified vectors on device
 /init --selftest cam                         # camera smoke test
 ```
@@ -64,8 +64,7 @@ fastboot boot artifacts/goldfish-nexus-bare-7.3-dev.img   # never flash boot
   disposable secret (existing card secrets must not be deleted).
 - Push fork `master` (local Nexus commits on `ea64363`) from a machine
   with SSH keys, then flip `.gitmodules` URL HTTPS → SSH + `git submodule sync`.
-- Optional: rename borrowed `kern_bare.*` cmdline knobs / log prefix;
-  Unity/e2e dependency hash pinning; screenshot PNG conversion;
+- Optional: Unity/e2e dependency hash pinning; screenshot PNG conversion;
   version/tag policy.
 - camd.c still carries kern-nexus's compiled-out 3.4 transport branches
   (`CAMD_V4L2=1` always on 7.3); removing them is cosmetic and was not
