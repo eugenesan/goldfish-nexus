@@ -145,9 +145,9 @@ items for review.
 - Phase 2 native 1080×1920 UI adaptation remains (user accepted current 4.5×
   scaled fast path for now; elements still large; faded gray font edges
   show mild fringing on hardware, revisit with native metrics/fonts).
-- 6.16 and 3.4 kernel images were not boot-tested on device (only 7.3 dev
-  image booted; 3.4 ARM binary compiled).  Release image not built/tested;
-  only dev image `fastboot boot` tested.
+- Linux 7.3 is the only supported kernel (6.16/3.4 dropped).  Release
+  image builds are verified, but a release image has not been flashed to
+  `recovery` for a delivery test; only dev images `fastboot boot` tested.
 - SeedKeeper UI Save/Load/New/Delete flows passed in simulator; on-device
   real-card checks covered Identify/Info/List and stack-level temp generate;
   real-card UI load/new/save not yet exercised end-to-end (existing secrets
@@ -158,3 +158,49 @@ items for review.
   screenshot PNG conversion, version/tag policy).  `docs/provenance.md`
   records all borrowed files/deviations and pins.
 - Phase 2 should not start until this report is reviewed.
+
+
+## Phase 1 follow-up tuning — camera noise, CPU/power and camd sleep
+
+Measured on the booted Nexus 5 dev image (Linux 7.3, 1080x1920 panel, 50%
+brightness unless noted).  This supersedes the intermediate area-average /
+resolution-pyramid / cadence-cap tuning: those cuts lowered CPU but hurt
+preview frame rate and motion lag, and were replaced by the kern-style
+native pipeline below (user-verified live: "much better", and the camera
+page closes when the screensaver starts).
+
+- **Camera noise**: the original preview point-sampled 1080x810 luma into
+  the 240x180 logical preview, then the display enlarged each logical
+  pixel 4.5x, turning sensor shot noise into large blocks.  The preview
+  now blits the native 1080x810 band 1:1 into the physical framebuffer
+  (kern-style `bsp_display_blit_l8_rot90cw` equivalent, integrated with
+  the LVGL scaled flush so corner brackets / zoom chip stay composited),
+  so noise is single physical pixels.  `preview_buf` is only a cheap
+  point-sampled copy for steady detection / written-page matching.
+- **Performance**: camd publishes the centred 1080x1080 luma at ~13 fps.
+  The UI thread copies the newest frame, runs AE (sampled p95), presents
+  it natively, and queues a copy to a background decode worker; quirc
+  then runs on the native frame off the UI thread (kern scanner-engine
+  split).  Measured on a paper v17 descriptor QR: ~12 decode attempts/s
+  at ~55 ms average (native 1080x1080), preview independent of decode,
+  versus ~5 attempts/s and 150 ms repaint cadence with the intermediate
+  caps/pyramid.  Duplicate `frame_seq` frames are skipped; the full
+  logical flush uses a reused horizontal line buffer.
+- **Thermals**: after sustained camera streaming, CPU thermal zones read
+  ~57-61 C and battery ~37 C; no overheating/throttle events occurred.
+  (The battery `current_now` node is absent on this kernel driver, so
+  instantaneous current could not be read directly.)
+- **Power / screensaver**: the 60 s screensaver idle timer now closes
+  camera pages immediately (Scan seed / Scan QR / backup scan / page
+  reading): the page exits, camd loses its client and quiesces
+  (`idle_stop_after=15 s` + shortened 1 s grace, sockets unlinked,
+  sensor stream stopped; verified no camd child remains and camera CPU
+  drops to ~0), and the screensaver engages on Home/Wallet.  A short
+  power press on a camera page does the same.  Session timeout (default
+  300 s) remains the wipe/power-off backstop on every page.
+- **Not used**: `CAMD_TARGET_FPS` pacing was tried and reverted: the
+  fixed 200 ms frame-age drop threshold let the 8-deep V4L2 ring fill
+  with old frames and stall the preview.
+- Serial `/dev/fb0` grabs can tear while the framebuffer is being
+  written at preview rate; that is a grab artifact, not live tearing
+  (live panel verified by user).
