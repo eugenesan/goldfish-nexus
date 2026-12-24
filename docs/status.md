@@ -11,7 +11,7 @@ Historical bootstrap, Task 0 and Phase 1 reports are in `archive/`.
 | kernel | Linux **7.3 only**, `qcom-msm8974-7.3.y-wipe` (declared LTS through end of 2028), shared `../linux` tree |
 | dev image | `artifacts/goldfish-nexus-bare-7.3-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-bare-7.3-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
-| host baseline | 182 unit tests, 122 e2e tests, 223 deterministic screenshot frames |
+| host baseline | 182 unit tests, 123 e2e tests, 223 deterministic screenshot frames |
 
 ## What works
 
@@ -30,8 +30,13 @@ Historical bootstrap, Task 0 and Phase 1 reports are in `archive/`.
   closes when the screensaver idle timer fires.
 - Settings/About/Analyze Device: RAM-only brightness (default 50%),
   screensaver idle (default 60 s), session timeout (default 300 s,
-  wipe + power-off on expiry); Analyze Device partition/GPT/boot/
-  recovery hashes and device fingerprint words (no Kern files).
+  wipe + power-off on expiry); About shows version + battery state and
+  folds in Analyze Device (partition/GPT/boot/recovery hashes and
+  device fingerprint words, no Kern files, no boot-reason/BCB fields).
+- Power-off page (kern-style): light device fingerprint measured in a
+  worker, "Details: About page" referral, second wipe-reboot note and
+  red USB/charger-connected warning; battery icon + % (bolt when
+  charging) at the top-left of Home/Wallet.
 
 ## Verification recipes
 
@@ -40,7 +45,7 @@ bash scripts/build-deps.sh
 bash scripts/build-sim.sh
 bash scripts/run-tests.sh                    # 182 unit tests
 bash scripts/run-sim.sh --shots              # 223 deterministic frames
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 122 e2e
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-bare-7.3-dev.img   # never flash boot
 /init --selftest vectors                     # 166 unified vectors on device

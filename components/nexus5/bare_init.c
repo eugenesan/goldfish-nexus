@@ -1021,9 +1021,6 @@ static void shell_verify(int fd) {
   device_verify_result_t r;
   int rc = device_verify_measure(&r);
   shell_print(fd, "verify rc=%d ok=%d unlocked=%d\r\n", rc, r.ok, r.unlocked);
-  shell_print(fd, "  boot_reason %s\r\n", r.boot_reason[0] ? r.boot_reason : "unknown");
-  shell_print(fd, "  bcb_request %s\r\n", r.bcb_request[0] ? r.bcb_request : "unavailable");
-  shell_print(fd, "  boot_hint   %s\r\n", r.boot_hint[0] ? r.boot_hint : "unknown");
   shell_print(fd, "  uname       %s\r\n", r.uname_a[0] ? r.uname_a : "unavailable");
   shell_print(fd, "  global   %02x%02x%02x%02x\r\n", r.global_sha[0], r.global_sha[1],
               r.global_sha[2], r.global_sha[3]);

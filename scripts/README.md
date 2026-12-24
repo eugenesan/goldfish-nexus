@@ -9,7 +9,7 @@
 | `run-sim.sh` | Run simulator: default X11 window; `--shots [DIR]` deterministic headless screenshots (223 frames, default `artifacts/build/sim-shots`); `--control` headless `SIM_CONTROL=1` stdin driver. |
 | `run-tests.sh` | Run the SeedKeeper C tests plus the PlatformIO host unit suites (16 suites, 182 test cases). |
 | `setup-e2e.sh` | Create e2e pytest venv from `firmware/e2e/requirements.txt`; prints python path. |
-| `run-e2e.sh` | Run the e2e suite (122 tests, including Nexus UI/SeedKeeper/unified features) against the project out-of-tree sim binary. |
+| `run-e2e.sh` | Run the e2e suite (123 tests, including Nexus UI/SeedKeeper/unified features) against the project out-of-tree sim binary. |
 | `sync-upstream.sh` | `git subtree split --prefix=firmware` on an upstream ref (via a temporary `/tmp` worktree of the bare mirror), stores the split commit in the project private ref `refs/goldfish-nexus/firmware-split`, and integrates it with `git subtree merge --prefix=firmware`. Mirror-owned refs are never relied on; `--fetch` refreshes the bare mirror (prune-safe); `--ref REF` selects a revision to merge (default `master`), not a reset. Requires clean worktree (including untracked files) and no unfinished Git operation; repeated/older/outside-only syncs are no-ops, conflicts leave normal recoverable merge state. |
 | `test-sync-upstream.sh` | Disposable synthetic-repository regression tests for `sync-upstream.sh` (no production mirror/checkout touched). |
 | `goldfish-worktree.sh` | Create a temporary full-upstream reference worktree under `/tmp` from `artifacts/downloads/goldfish.git` (`[ref]`, default `master`) and print its path; `--remove DIR` removes it. |

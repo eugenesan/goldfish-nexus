@@ -948,6 +948,26 @@ void platform_camera_trigger() {
 
 void platform_camera_zoom(bool on) { g_zoom = on; }
 void platform_camera_rotate() { g_rotated = !g_rotated; }
+bool platform_battery_state(int *percent, bool *charging) {
+  uint8_t pct = 0;
+  if (percent)
+    *percent = -1;
+  if (charging)
+    *charging = false;
+  if (bsp_pmic_get_battery_percent(&pct) != ESP_OK || pct > 100)
+    return false;
+  if (percent)
+    *percent = (int)pct;
+  bsp_pmic_chg_t chg = BSP_PMIC_CHG_DISCHARGING;
+  bsp_pmic_get_charge_status(&chg);
+  if (charging)
+    *charging = chg == BSP_PMIC_CHG_CHARGING ||
+                (bsp_pmic_is_vbus_present() && chg != BSP_PMIC_CHG_ABSENT);
+  return true;
+}
+
+bool platform_charger_connected() { return bsp_pmic_is_vbus_present(); }
+
 bool platform_camera_still_average() { return false; }
 
 // ---------------------------------------------------------------- UI hooks

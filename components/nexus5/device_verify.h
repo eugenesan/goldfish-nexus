@@ -44,9 +44,6 @@ typedef struct {
    * information only; the byte is writable by root code. */
   int unlocked;
 
-  char boot_reason[64]; /* bootreason= / androidboot.bootreason= from /proc/cmdline */
-  char bcb_request[96]; /* BCB command/wipe token snapshotted before clear */
-  char boot_hint[24];   /* heuristic: recovery / fastboot / boot / unknown */
   char uname_a[384];    /* "uname -a" line (Linux sysname/nodename/release/version/machine) */
 
   int ok; /* 1 when every read succeeded */
@@ -55,6 +52,13 @@ typedef struct {
 /* Measure everything.  Returns 0 on success (result->ok set),
  * -1 on hard failure. */
 int device_verify_measure(device_verify_result_t *out);
+
+/* Light fingerprint for the power-off confirmation page: the same
+ * whole-device fingerprint as the full measure (domain || aboot ||
+ * boot || recovery || unlocked), plus the recovery logical hash.
+ * Blocking; call on a worker.  Returns 0 on success. */
+int device_verify_light_fingerprint(uint8_t global_sha[32],
+                                    uint8_t recovery_sha[32]);
 
 /* Four BIP39 words from independent 11-bit slices of the hash
  * (~44 bits) for the power-off dialog, where only words fit.

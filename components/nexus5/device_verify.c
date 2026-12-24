@@ -399,141 +399,6 @@ static int find_aboot(uint8_t out[32]) {
   return -1;
 }
 
-/* Boot reason from /proc/cmdline: androidboot.bootreason= takes
- * precedence over bootreason= (both appear on hammerhead depending on
- * the kernel/bootloader path). */
-static void read_boot_reason(device_verify_result_t *r) {
-  char cmd[1024];
-  int fd = open("/proc/cmdline", O_RDONLY | O_CLOEXEC);
-  ssize_t n = fd >= 0 ? read(fd, cmd, sizeof(cmd) - 1) : -1;
-  if (fd >= 0)
-    close(fd);
-  r->boot_reason[0] = '\0';
-  if (n <= 0)
-    return;
-  cmd[n] = '\0';
-  char *p = cmd;
-  while (*p) {
-    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
-      p++;
-    if (!*p)
-      break;
-    char *end = p;
-    while (*end && *end != ' ' && *end != '\t' && *end != '\n' && *end != '\r')
-      end++;
-    char saved = *end;
-    *end = '\0';
-    const char *val = NULL;
-    if (strncmp(p, "androidboot.bootreason=", 23) == 0)
-      val = p + 23;
-    else if (strncmp(p, "bootreason=", 11) == 0 && !r->boot_reason[0])
-      val = p + 11;
-    if (val && *val)
-      snprintf(r->boot_reason, sizeof(r->boot_reason), "%s", val);
-    if (saved)
-      *end = saved;
-    p = end;
-  }
-}
-
-/* BCB snapshot: bare_init saves the pre-clear 2048-byte page to
- * /tmp/kern/bcb.bin; fall back to reading misc directly in contexts
- * without bare_init (e.g. TWRP recovery), where it may already be
- * cleared. */
-static int bcb_get_bytes(uint8_t buf[2048]) {
-  static const char *const snap = "/tmp/kern/bcb.bin";
-  int fd = open(snap, O_RDONLY | O_CLOEXEC);
-  if (fd < 0)
-    fd = open(DEV_MISC, O_RDONLY | O_CLOEXEC);
-  if (fd < 0)
-    return -1;
-  memset(buf, 0, 2048);
-  size_t got = 0;
-  while (got < 2048) {
-    ssize_t n = read(fd, buf + got, 2048 - got);
-    if (n <= 0)
-      break;
-    got += (size_t)n;
-  }
-  close(fd);
-  return got > 0 ? 0 : -1;
-}
-
-static int bcb_has(const uint8_t *buf, size_t len, const char *needle) {
-  size_t nl = strlen(needle);
-  for (size_t i = 0; i + nl <= len; i++)
-    if (memcmp(buf + i, needle, nl) == 0)
-      return 1;
-  return 0;
-}
-
-/* Normalise the 32-byte BCB command field: printable text until NUL,
- * whitespace runs collapsed to single spaces. */
-static void bcb_sanitize_cmd(const uint8_t *cmd, char *out, size_t outsz) {
-  size_t n = 0;
-  int pending_space = 0;
-  for (size_t i = 0; i < 32 && cmd[i]; i++) {
-    uint8_t c = cmd[i];
-    if (c == '\n' || c == '\r' || c == '\t' || c == ' ') {
-      if (n)
-        pending_space = 1;
-      continue;
-    }
-    if (c < 0x20 || c >= 0x7f)
-      break;
-    if (pending_space && n + 1 < outsz) {
-      out[n++] = ' ';
-      pending_space = 0;
-    }
-    if (n + 1 >= outsz)
-      break;
-    out[n++] = (char)c;
-  }
-  out[n] = '\0';
-}
-
-static void read_bcb_request(device_verify_result_t *r) {
-  uint8_t buf[2048];
-  char cmd[64];
-  r->bcb_request[0] = '\0';
-  if (bcb_get_bytes(buf) != 0) {
-    snprintf(r->bcb_request, sizeof(r->bcb_request), "unavailable");
-    return;
-  }
-  bcb_sanitize_cmd(buf, cmd, sizeof(cmd));
-  if (cmd[0])
-    snprintf(r->bcb_request, sizeof(r->bcb_request), "%s", cmd);
-  if (bcb_has(buf, 832, "--wipe_data") &&
-      !strstr(r->bcb_request, "--wipe_data"))
-    snprintf(r->bcb_request + strlen(r->bcb_request),
-             sizeof(r->bcb_request) - strlen(r->bcb_request),
-             "%s--wipe_data", r->bcb_request[0] ? " " : "");
-  if (bcb_has(buf, 832, "--wipe_cache") &&
-      !strstr(r->bcb_request, "--wipe_cache"))
-    snprintf(r->bcb_request + strlen(r->bcb_request),
-             sizeof(r->bcb_request) - strlen(r->bcb_request),
-             "%s--wipe_cache", r->bcb_request[0] ? " " : "");
-  if (!r->bcb_request[0])
-    snprintf(r->bcb_request, sizeof(r->bcb_request), "none");
-}
-
-static void derive_boot_hint(device_verify_result_t *r) {
-  const char *br = r->boot_reason;
-  const char *bcb = r->bcb_request;
-  if (strcmp(br, "fastboot") == 0 || strstr(bcb, "bootloader"))
-    snprintf(r->boot_hint, sizeof(r->boot_hint), "fastboot");
-  else if (strcmp(br, "recovery") == 0 || strstr(bcb, "boot-recovery") ||
-           strstr(bcb, "--wipe_data") || strstr(bcb, "--wipe_cache") ||
-           strncmp(bcb, "recovery", 8) == 0)
-    snprintf(r->boot_hint, sizeof(r->boot_hint), "recovery");
-  else if (br[0] && strcmp(br, "unknown") != 0)
-    snprintf(r->boot_hint, sizeof(r->boot_hint), "boot");
-  else if (strstr(bcb, "bootloader"))
-    snprintf(r->boot_hint, sizeof(r->boot_hint), "fastboot");
-  else
-    snprintf(r->boot_hint, sizeof(r->boot_hint), "unknown");
-}
-
 /* "uname -a" output (the Linux/busybox format: five utsname fields plus
  * GNU/Linux).  Shown on Analyze Device for diagnostics; not part of the
  * stored-state fingerprint. */
@@ -633,9 +498,6 @@ static int measure_inner(device_verify_result_t *r) {
   }
 
   r->unlocked = read_unlocked();
-  read_boot_reason(r);
-  read_bcb_request(r);
-  derive_boot_hint(r);
   read_uname(r);
   compute_global(r);
   r->ok = ok;
@@ -644,6 +506,20 @@ static int measure_inner(device_verify_result_t *r) {
 
 int device_verify_measure(device_verify_result_t *r) {
   return measure_inner(r);
+}
+
+int device_verify_light_fingerprint(uint8_t global_sha[32],
+                                    uint8_t recovery_sha[32]) {
+  device_verify_result_t tmp;
+
+  if (!global_sha || !recovery_sha)
+    return -1;
+  memset(&tmp, 0, sizeof(tmp));
+  if (measure_inner(&tmp) != 0)
+    return -1;
+  memcpy(global_sha, tmp.global_sha, 32);
+  memcpy(recovery_sha, tmp.recovery_logical_sha, 32);
+  return 0;
 }
 
 void device_verify_words4(const uint8_t sha[32], char w1[32], char w2[32],
