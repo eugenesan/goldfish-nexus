@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create the pinned PlatformIO virtualenv from requirements/platformio.txt
+# Create the pinned PlatformIO virtualenv from scripts/setup-pio.requirements
 # (hash-checked).  Wrapper scripts call this automatically when no pio is
 # found, unless GOLDFISH_NEXUS_PIO_BIN points at an existing one.
 set -e
@@ -13,6 +13,6 @@ if [ ! -x "$VENV/bin/pio" ]; then
     python3 -m venv "$VENV"
     "$VENV/bin/python" -m pip install --quiet --upgrade pip
     "$VENV/bin/python" -m pip install --quiet --require-hashes \
-        -r "$ROOT/requirements/platformio.txt"
+        -r "$ROOT/scripts/setup-pio.requirements"
 fi
 "$VENV/bin/pio" --version

@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 # Cross-build the goldfish-nexus ARM binary for the LG Nexus 5.
 #
-#   bash scripts/build-goldfish.sh [--kernel 3.4|6.16|7.3]
-#                                  [--dev|--release] [--clean]
-#                                  [--out FILE]
+#   bash scripts/build-goldfish.sh [--dev|--release] [--clean] [--out FILE]
 #
-# --kernel selects the camera backend: 3.4 uses the downstream CPP/V4L2
-# backend (GOLDFISH_CAM_V4L2=OFF), 6.16/7.3 use the mainline CAMSS RAW
-# backend (GOLDFISH_CAM_V4L2=ON).  Default 7.3.
-# --dev (default) enables the bare serial shell; --release disables it.
-# The resulting static ARM binary is copied to
-# $GOLDFISH_NEXUS_BUILD/goldfish-nexus-<variant>-<kernel> and also printed.
+# Target kernel is Linux 7.3 only (LTS, supported until end of 2028), using
+# the mainline V4L2 camd camera backend.  --dev (default) enables the bare
+# serial shell; --release disables it.  The resulting static ARM binary is
+# copied to $GOLDFISH_NEXUS_BUILD/goldfish-nexus-<variant>-7.3 and printed.
 # Env: GOLDFISH_NEXUS_* roots, JOBS, CCACHE_DISABLE.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,14 +15,11 @@ source "$ROOT/scripts/env.sh"
 
 usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 
-KERNEL_KIND="${GF_KERNEL:-7.3}"
 VARIANT=dev
 CLEAN=0
 OUT=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --kernel) shift; KERNEL_KIND="${1:-}" ;;
-        --kernel=*) KERNEL_KIND="${1#*=}" ;;
         --dev) VARIANT=dev ;;
         --release) VARIANT=release ;;
         --clean) CLEAN=1 ;;
@@ -38,9 +31,9 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-gf_kernel_kind_normalize "$KERNEL_KIND" || exit 2
-BUILD_DIR="$GOLDFISH_NEXUS_BUILD/gf-$KERNEL_KIND-$VARIANT"
-OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT-$KERNEL_KIND}"
+KERNEL_KIND="7.3"
+BUILD_DIR="$GOLDFISH_NEXUS_BUILD/gf-7.3-$VARIANT"
+OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT-7.3}"
 
 if [ "$CLEAN" = "1" ]; then
     gf_clean_target "$BUILD_DIR" "$OUT"
@@ -58,11 +51,6 @@ CMAKE_ARGS=(
     -DGOLDFISH_BARE_INIT=ON
     -DGOLDFISH_BARE_SHELL="$SHELL_OPT"
 )
-if [ "$KERNEL_KIND" != "3.4" ]; then
-    CMAKE_ARGS+=(-DGOLDFISH_CAM_V4L2=ON)
-else
-    CMAKE_ARGS+=(-DGOLDFISH_CAM_V4L2=OFF)
-fi
 cmake "${CMAKE_ARGS[@]}"
 cmake --build "$BUILD_DIR" -j"${JOBS:-$(nproc)}"
 cp -f "$BUILD_DIR/goldfish-nexus" "$OUT"

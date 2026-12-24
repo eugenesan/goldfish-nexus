@@ -32,7 +32,6 @@ file(WRITE "${GEN_DIR}/version.h"
 
 option(GOLDFISH_BARE_INIT "Run as PID 1 on a bare kernel" OFF)
 option(GOLDFISH_BARE_SHELL "Serial dev shell in bare builds" ON)
-option(GOLDFISH_CAM_V4L2 "6.16/7.3 V4L2 camd backend" OFF)
 
 set(LVGL_DIR "$ENV{GOLDFISH_NEXUS_LVGL_DIR}" CACHE PATH "LVGL 9.2.2 source")
 if(NOT LVGL_DIR)
@@ -82,19 +81,15 @@ file(GLOB APP_FONT_SOURCES "${FW_DIR}/src/app/fonts/*.c")
 file(GLOB APP_IMAGE_SOURCES "${FW_DIR}/src/app/images/*.c")
 file(GLOB QUIRC_SOURCES "${FW_DIR}/lib/quirc/src/*.c")
 file(GLOB CAMERA_SOURCES "${CAMERA_DIR}/*.c")
-# camd_v4l2.c is only compiled for the mainline (6.16/7.3) camd backend.
+# Linux 7.3 uses the mainline V4L2 camd backend.
 list(FILTER CAMERA_SOURCES EXCLUDE REGEX "/camd_v4l2\\.c$")
-if(GOLDFISH_CAM_V4L2)
-  list(APPEND CAMERA_SOURCES "${CAMERA_DIR}/camd_v4l2.c")
-endif()
+list(APPEND CAMERA_SOURCES "${CAMERA_DIR}/camd_v4l2.c")
 set_source_files_properties(
   "${CAMERA_DIR}/camd.c"
   PROPERTIES COMPILE_DEFINITIONS "main=camd_main;KRUX_RELEASE=1")
-if(GOLDFISH_CAM_V4L2)
-  set_source_files_properties(
-    "${CAMERA_DIR}/camd_v4l2.c"
-    PROPERTIES COMPILE_DEFINITIONS "CAMD_V4L2")
-endif()
+set_source_files_properties(
+  "${CAMERA_DIR}/camd_v4l2.c"
+  PROPERTIES COMPILE_DEFINITIONS "CAMD_V4L2")
 
 add_executable(goldfish-nexus
   ${APP_SOURCES}
@@ -112,6 +107,7 @@ add_executable(goldfish-nexus
   $<$<BOOL:${GOLDFISH_BARE_SHELL}>:${GOLDFISH_DIR}/selftest_goldfish.cpp>
   ${COMP_DIR}/nexus5/bsp_nexus5.c
   ${COMP_DIR}/nexus5/bare_init.c
+  ${COMP_DIR}/nexus5/device_verify.c
   ${CAMERA_SOURCES}
 )
 
@@ -139,6 +135,7 @@ target_include_directories(goldfish-nexus PRIVATE
 target_compile_definitions(goldfish-nexus PRIVATE
   LV_CONF_INCLUDE_SIMPLE
   GOLDFISH_USE_PSA=1
+  GOLDFISH_NEXUS_TARGET=1
   KERN_NFC_BACKEND_BCM2079X=1
   SEEDKEEPER_SECURE_CHANNEL=1
   KERN_CAMERA_IN_PROCESS=1
@@ -147,7 +144,7 @@ target_compile_definitions(goldfish-nexus PRIVATE
   HAVE_GETRANDOM=0
   $<$<BOOL:${GOLDFISH_BARE_INIT}>:KERN_BARE_INIT=1>
   $<$<AND:$<BOOL:${GOLDFISH_BARE_INIT}>,$<BOOL:${GOLDFISH_BARE_SHELL}>>:KERN_BARE_SHELL=1>
-  $<$<BOOL:${GOLDFISH_CAM_V4L2}>:CAMD_V4L2=1>
+  CAMD_V4L2=1
 )
 
 # libwally-core f7b0a15's ARM NEON scrypt is rejected by current GCC

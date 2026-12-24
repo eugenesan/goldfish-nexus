@@ -1,24 +1,20 @@
 #!/usr/bin/env bash
 # Build a bare-init boot image for goldfish-nexus: goldfish-nexus (with
-# in-process camd) as /init in a minimal initramfs on the selected kernel.
+# in-process camd) as /init in a minimal initramfs on Linux 7.3.
 # Packed by scripts/bootimg.py with the measured hammerhead header defaults.
 #
-#   bash scripts/build-image.sh [--dev|--release] [--kernel 3.4|6.16|7.3]
+#   bash scripts/build-image.sh [--dev|--release]
 #                                    [--autostart] [--no-autostart]
 #                                    [--no-busybox] [--no-publish] [--clean]
 #
-#   --kernel 3.4|6.16|7.3 (or branch name)  kernel to build and boot
-#                          (default 7.3, or GF_KERNEL).  All kernels live in
-#                          the shared ../linux tree (KERNEL_TREE) on their
-#                          branch (airgap-cam-wipe /
-#                          qcom-msm8974-6.16.y-wipe /
-#                          qcom-msm8974-7.3.y-wipe).
-#   --dev      shell + busybox, 3.4 no-wipe / 6.16+7.3 early-wipe kernel
-#              (default) -> artifacts/goldfish-nexus-bare-<kind>-dev.img(+.manifest)
+# Target kernel is Linux 7.3 only (LTS, supported until end of 2028) from the
+# shared ../linux tree (KERNEL_TREE), branch qcom-msm8974-7.3.y-wipe.
+#   --dev      shell + busybox, wipe-enabled kernel
+#              (default) -> artifacts/goldfish-nexus-bare-7.3-dev.img(+.manifest)
 #   --release  no shell, no busybox shell, wipe-enabled kernel
-#              -> artifacts/goldfish-nexus-bare-<kind>-release.img(+.manifest)
+#              -> artifacts/goldfish-nexus-bare-7.3-release.img(+.manifest)
 #   --autostart  skip the Vol+ gate (dev default; --no-autostart re-enables)
-#   --no-publish build only into $GOLDFISH_NEXUS_BUILD/boot-goldfish-bare-<kind>-{dev,release}.img
+#   --no-publish build only into $GOLDFISH_NEXUS_BUILD/boot-goldfish-bare-7.3-{dev,release}.img
 #   --clean  wipe this variant's kernel out dir, goldfish build dir,
 #            ramdisk work dir and the ARM dep installs first, then build
 #            from source.  Sibling entries below artifacts/ are preserved.
@@ -35,14 +31,11 @@ usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 VARIANT=dev
 PUBLISH=1
 CLEAN=0
-KERNEL_KIND="${GF_KERNEL:-7.3}"
 while [ $# -gt 0 ]; do
     arg="$1"
     case "$arg" in
         --dev) VARIANT=dev ;;
         --release) VARIANT=release ;;
-        --kernel) shift; KERNEL_KIND="${1:-}" ;;
-        --kernel=*) KERNEL_KIND="${arg#*=}" ;;
         --autostart) BARE_AUTOSTART=1 ;;
         --no-autostart) BARE_AUTOSTART=0 ;;
         --no-busybox) BARE_BUSYBOX=0 ;;
@@ -53,8 +46,8 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-gf_kernel_kind_normalize "$KERNEL_KIND" || exit 2
-export KERNEL_BRANCH
+KERNEL_KIND="7.3"
+export KERNEL_BRANCH="qcom-msm8974-7.3.y-wipe"
 if [ "$VARIANT" = "release" ]; then
     if [ "${BARE_AUTOSTART:-0}" = "1" ]; then
         echo "build-image: --autostart conflicts with --release" >&2
@@ -67,7 +60,6 @@ else
     export BARE_AUTOSTART="${BARE_AUTOSTART:-1}"
 fi
 
-FW_SRC="$ROOT/components/camera/fw/cpp_firmware_v1_2_0.fw"
 KSUFFIX="-$KERNEL_KIND"
 PUBLISH_NAME="bare-$KERNEL_KIND-$VARIANT"
 KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$GOLDFISH_NEXUS_BUILD/ko-bare$KSUFFIX}"
@@ -93,30 +85,21 @@ bash "$ROOT/scripts/build-deps.sh" --only arm >/dev/null
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     export KERNEL_OUT="$KERNEL_OUT_BARE"
     export KERNEL_TREE
-    if [ "$KERNEL_KIND" = "3.4" ]; then
-        if [ "$VARIANT" = "release" ]; then
-            bash scripts/build-kernel.sh --kernel 3.4 --wipe
-        else
-            bash scripts/build-kernel.sh --kernel 3.4 --no-wipe
-        fi
-    else
-        bash scripts/build-kernel.sh --kernel "$KERNEL_KIND"
-    fi
+    bash scripts/build-kernel.sh
 fi
 KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
 echo "bare kernel: $KERNEL_KIND ($VARIANT)"
 
 if [ "${SKIP_GOLDFISH:-0}" != "1" ]; then
-    bash scripts/build-goldfish.sh --kernel "$KERNEL_KIND" "--$VARIANT"
+    bash scripts/build-goldfish.sh "--$VARIANT"
 fi
 [ -x "$GOLDFISH_BIN" ] || { echo "no goldfish binary at $GOLDFISH_BIN (unset SKIP_GOLDFISH)" >&2; exit 1; }
 
-# Minimal initramfs: goldfish-nexus as /init, the CPP firmware where the
-# kernel's firmware loader looks (/lib/firmware in the rootfs), empty
-# mountpoints, and the few static nodes the kernel/console needs before
-# PID 1 mounts devtmpfs.  cpio is written with the kernel's own
-# gen_init_cpio so device-node entries need no root privileges.
+# Minimal initramfs: goldfish-nexus as /init, empty mountpoints, and the few
+# static nodes the kernel/console needs before PID 1 mounts devtmpfs.  cpio is
+# written with the kernel's own gen_init_cpio so device-node entries need no
+# root privileges.  Linux 7.3 uses the CAMSS raw camera path (no CPP firmware).
 mkdir -p "$WORK"
 if [ ! -x "$WORK/gen_init_cpio" ]; then
     GEN_TREE="${KERNEL_TREE:-$ROOT/../linux}"
@@ -140,16 +123,8 @@ dir /data/local 755 0 0
 dir /data/local/tmp 755 0 0
 dir /tmp 755 0 0
 dir /tmp/kern 700 0 0
-dir /lib 755 0 0
-dir /lib/firmware 755 0 0
 file /init $GOLDFISH_BIN 755 0 0
 EOL
-if [ -f "$FW_SRC" ]; then
-    echo "file /lib/firmware/cpp_firmware_v1_2_0.fw $FW_SRC 644 0 0" >> "$LIST"
-    echo "bare firmware: CPP firmware included ($FW_SRC)"
-else
-    echo "bare firmware: $FW_SRC missing" >&2; exit 1
-fi
 
 BUSYBOX_BIN="$GOLDFISH_NEXUS_BUILD/busybox-armhf"
 FSCK_BIN="$GOLDFISH_NEXUS_BUILD/fsck-armhf"
@@ -209,9 +184,7 @@ BARE_EXTRA_CMDLINE="kern_bare.persist=${GF_BARE_PERSIST:-cache}"
 [ -n "${GF_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE kern_bare.gate_ms=$GF_BARE_GATE_MS"
 echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
 PACK_ARGS=(--extra-cmdline "$BARE_EXTRA_CMDLINE")
-if [ "$KERNEL_KIND" != "3.4" ]; then
-    PACK_ARGS+=(--cmdline "console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7")
-fi
+PACK_ARGS+=(--cmdline "console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7")
 python3 "$ROOT/scripts/bootimg.py" pack \
     "$KERNEL_IMG" "$WORK/ramdisk.cpio.gz" "$OUT" "${PACK_ARGS[@]}"
 

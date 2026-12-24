@@ -1,22 +1,13 @@
 #!/usr/bin/env bash
-# Build a hammerhead kernel (3.4, 6.16 or 7.3) from the shared ../linux
-# tree using the tracked minimal defconfig
-# (components/nexus5/kernel-configs/, borrowed from kern-nexus).
+# Build the hammerhead Linux 7.3 kernel (LTS, supported until end of 2028)
+# from the shared ../linux tree using the tracked minimal defconfig
+# components/nexus5/kernel-configs/7.3.config (borrowed from kern-nexus).
 #
-#   bash scripts/build-kernel.sh [--kernel 3.4|6.16|7.3] [--no-wipe|--wipe]
-#                                [--config] [--save-config] [--clean]
+#   bash scripts/build-kernel.sh [--config] [--save-config] [--clean]
 #                                [--out DIR] [--jobs N] [--tree DIR]
 #
-# --kernel selects the kernel (or its branch name); default 7.3.
-# --no-wipe selects the 3.4 dev config (no power-off wipe) and is only
-# valid for 3.4; 6.16/7.3 always carry the early-boot wipe.
-# Config selection (override with KERNEL_CONFIG):
-#   7.3           components/nexus5/kernel-configs/7.3.config
-#   6.16          components/nexus5/kernel-configs/6.16.config
-#   3.4 --wipe    components/nexus5/kernel-configs/3.4.config
-#   3.4 --no-wipe components/nexus5/kernel-configs/3.4-dev.config
-# Env: KERNEL_TREE, KERNEL_OUT, KERNEL_CONFIG, JOBS, CROSS,
-#      CCACHE_DISABLE, KERNEL_ALLOW_DIRTY.
+# Env: KERNEL_TREE, KERNEL_OUT, JOBS, CROSS, CCACHE_DISABLE,
+#      KERNEL_ALLOW_DIRTY.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -24,8 +15,6 @@ source "$ROOT/scripts/env.sh"
 
 usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 
-KERNEL_KIND="${GF_KERNEL:-7.3}"
-WIPE="${GF_WIPE:-1}"
 CLEAN=0
 CONFIG_ONLY=0
 SAVE_CONFIG=0
@@ -33,8 +22,6 @@ OUT="${KERNEL_OUT:-}"
 JOBS=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --no-wipe) WIPE=0 ;;
-        --wipe) WIPE=1 ;;
         --clean) CLEAN=1 ;;
         --config) CONFIG_ONLY=1 ;;
         --save-config) SAVE_CONFIG=1 ;;
@@ -44,30 +31,16 @@ while [ $# -gt 0 ]; do
         --jobs=*) JOBS="${1#*=}" ;;
         --tree) shift; export KERNEL_TREE="${1:-}" ;;
         --tree=*) export KERNEL_TREE="${1#*=}" ;;
-        --kernel) shift; KERNEL_KIND="${1:-}" ;;
-        --kernel=*) KERNEL_KIND="${1#*=}" ;;
         -h|--help) usage; exit 0 ;;
         *) echo "build-kernel: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
     esac
     shift
 done
 
-gf_kernel_kind_normalize "$KERNEL_KIND" || exit 2
-if [ "$KERNEL_KIND" != "3.4" ] && [ "$WIPE" = "0" ]; then
-    echo "build-kernel: --no-wipe is 3.4-only (6.16/7.3 always carry the wipe)" >&2
-    exit 2
-fi
-gf_kernel_resolve_tree "$KERNEL_KIND" || exit 1
+gf_kernel_resolve_tree || exit 1
 
-OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare-$KERNEL_KIND}"
-if [ -n "${KERNEL_CONFIG:-}" ]; then
-    CFG="$KERNEL_CONFIG"
-elif [ "$KERNEL_KIND" = "3.4" ]; then
-    if [ "$WIPE" = "0" ]; then CFG="$ROOT/components/nexus5/kernel-configs/3.4-dev.config"
-    else CFG="$ROOT/components/nexus5/kernel-configs/3.4.config"; fi
-else
-    CFG="$ROOT/components/nexus5/kernel-configs/$KERNEL_KIND.config"
-fi
+OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare-7.3}"
+CFG="$ROOT/components/nexus5/kernel-configs/7.3.config"
 
 CROSS="${CROSS:-arm-linux-gnueabihf-}"
 CCACHE_BIN=""
@@ -118,18 +91,13 @@ if [ "$CONFIG_ONLY" = "1" ]; then
     exit 0
 fi
 
-if [ "$KERNEL_KIND" = "3.4" ]; then
-    make "${MAKE_ARGS[@]}" -j"$JOBS" all >"$OUT.build.log" 2>&1 \
-        || { tail -30 "$OUT.build.log"; exit 1; }
-else
-    make "${MAKE_ARGS[@]}" -j"$JOBS" zImage dtbs >"$OUT.build.log" 2>&1 \
-        || { tail -30 "$OUT.build.log"; exit 1; }
-    ZIMAGE="$OUT/arch/arm/boot/zImage"
-    DTB="$OUT/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dtb"
-    [ -f "$ZIMAGE" ] || { echo "missing $ZIMAGE (see $OUT.build.log)" >&2; exit 1; }
-    [ -f "$DTB" ] || { echo "missing $DTB (see $OUT.build.log)" >&2; exit 1; }
-    cat "$ZIMAGE" "$DTB" > "$OUT/arch/arm/boot/zImage-dtb"
-fi
+make "${MAKE_ARGS[@]}" -j"$JOBS" zImage dtbs >"$OUT.build.log" 2>&1 \
+    || { tail -30 "$OUT.build.log"; exit 1; }
+ZIMAGE="$OUT/arch/arm/boot/zImage"
+DTB="$OUT/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dtb"
+[ -f "$ZIMAGE" ] || { echo "missing $ZIMAGE (see $OUT.build.log)" >&2; exit 1; }
+[ -f "$DTB" ] || { echo "missing $DTB (see $OUT.build.log)" >&2; exit 1; }
+cat "$ZIMAGE" "$DTB" > "$OUT/arch/arm/boot/zImage-dtb"
 [ -f "$OUT/arch/arm/boot/zImage-dtb" ] || {
     echo "missing $OUT/arch/arm/boot/zImage-dtb (see $OUT.build.log)" >&2
     exit 1

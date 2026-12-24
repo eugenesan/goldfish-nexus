@@ -98,8 +98,13 @@ export ROOT GOLDFISH_NEXUS_TMP GOLDFISH_NEXUS_ARTIFACTS \
     GOLDFISH_NEXUS_GENERATED_INCLUDE GOLDFISH_NEXUS_PIO_VENV \
     GOLDFISH_NEXUS_PIO_BUILD GOLDFISH_NEXUS_PIO_LIBDEPS
 
-mkdir -p "$GOLDFISH_NEXUS_BUILD" "$GOLDFISH_NEXUS_DEPS" "$GOLDFISH_NEXUS_TESTS" \
-    "$GOLDFISH_NEXUS_GENERATED_INCLUDE"
+# Build wrappers inherit this default mkdir behavior; non-build callers
+# (sync-upstream, Git maintenance, tests) can set GOLDFISH_NEXUS_ENV_NO_MKDIR=1
+# to source only the path/version definitions without creating directories.
+if [ "${GOLDFISH_NEXUS_ENV_NO_MKDIR:-0}" != "1" ]; then
+    mkdir -p "$GOLDFISH_NEXUS_BUILD" "$GOLDFISH_NEXUS_DEPS" "$GOLDFISH_NEXUS_TESTS" \
+        "$GOLDFISH_NEXUS_GENERATED_INCLUDE"
+fi
 
 # Remove build trees for --clean: refuses anything not strictly inside the
 # three generated roots.
@@ -136,38 +141,35 @@ gf_upstream_ensure_bare() {
     if [ ! -d "$GF_UPSTREAM_BARE" ]; then
         echo "upstream: cloning bare mirror $GF_UPSTREAM_URL -> $GF_UPSTREAM_BARE" >&2
         mkdir -p "$(dirname "$GF_UPSTREAM_BARE")"
-        git clone --quiet --mirror "$GF_UPSTREAM_URL" "$GF_UPSTREAM_BARE"
+        if ! git clone --quiet --mirror "$GF_UPSTREAM_URL" "$GF_UPSTREAM_BARE"; then
+            echo "upstream: clone failed: $GF_UPSTREAM_URL -> $GF_UPSTREAM_BARE" >&2
+            return 1
+        fi
+    elif ! git --git-dir="$GF_UPSTREAM_BARE" rev-parse --git-dir >/dev/null 2>&1; then
+        echo "upstream: $GF_UPSTREAM_BARE exists but is not a Git repository" >&2
+        return 1
     fi
 }
 
-# Refresh the bare mirror from upstream origin.
+# Refresh the bare mirror from upstream origin.  Mirror semantics are
+# intentional: the bare clone fetches +refs/*:refs/* with pruning, so
+# project-owned split commits never live here (see scripts/sync-upstream.sh).
 gf_upstream_fetch() {
-    gf_upstream_ensure_bare
-    git -C "$GF_UPSTREAM_BARE" fetch --quiet --prune origin
+    gf_upstream_ensure_bare || return 1
+    if ! git -C "$GF_UPSTREAM_BARE" fetch --quiet --prune origin; then
+        echo "upstream: fetch --prune origin failed in $GF_UPSTREAM_BARE" >&2
+        return 1
+    fi
 }
 
-# Kernel selection (shared by build-kernel.sh, build-image.sh).  Kernels are
-# named by version (3.4|6.16|7.3) or branch name; the single source tree is
-# the shared checkout at ../linux (override: KERNEL_TREE), read from the
-# kern-nexus setup.  The tree must be at the selected branch tip with no
+# Kernel selection (shared by build-kernel.sh, build-image.sh).  goldfish-nexus
+# targets Linux 7.3 only (declared LTS, support until end of 2028); the single
+# source tree is the shared checkout at ../linux (override: KERNEL_TREE) on
+# branch qcom-msm8974-7.3.y-wipe.  The tree must be at that branch tip with no
 # tracked modifications (KERNEL_ALLOW_DIRTY=1 overrides).
-gf_kernel_kind_normalize() {
-    case "${1:-}" in
-        3.4|airgap-cam-wipe)
-            KERNEL_KIND="3.4"; KERNEL_BRANCH="airgap-cam-wipe" ;;
-        6.16|qcom-msm8974-6.16.y-wipe)
-            KERNEL_KIND="6.16"; KERNEL_BRANCH="qcom-msm8974-6.16.y-wipe" ;;
-        7.3|qcom-msm8974-7.3.y-wipe)
-            KERNEL_KIND="7.3"; KERNEL_BRANCH="qcom-msm8974-7.3.y-wipe" ;;
-        *)
-            echo "kernel: unknown kernel '${1:-}' (want 3.4, 6.16 or 7.3, or their branch names)" >&2
-            return 2 ;;
-    esac
-}
-
 gf_kernel_resolve_tree() {
-    local kind="${1:-}"
-    gf_kernel_kind_normalize "$kind" || return 2
+    KERNEL_KIND="7.3"
+    KERNEL_BRANCH="qcom-msm8974-7.3.y-wipe"
     local root="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
     KERNEL_TREE="${KERNEL_TREE:-$root/../linux}"
     [ -f "$KERNEL_TREE/Makefile" ] || {
