@@ -13,7 +13,7 @@ development reports are in `archive/`.
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-bare-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-bare-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
-| host baseline | 182 unit tests, 123 e2e tests, 223 deterministic screenshot frames |
+| host baseline | 182 unit tests, 123 e2e tests, 201 deterministic screenshot frames |
 
 ## What works
 
@@ -48,7 +48,7 @@ bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless)
 bash scripts/build-deps.sh
 bash scripts/build-sim.sh
 bash scripts/run-tests.sh                    # 182 unit tests
-bash scripts/run-sim.sh --shots              # 223 deterministic frames
+bash scripts/run-sim.sh --shots              # 201 deterministic frames
 PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot

@@ -6,7 +6,7 @@
 | `build-deps.sh` | Verify/fetch pinned archives (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`, mbedTLS 3.6.7) into `artifacts/downloads/` and extract/build under `artifacts/deps/`. `--only lvgl|libwally|mbedtls|host|arm`, `--clean` (never deletes downloads). |
 | `setup-pio.sh` | Create the hash-pinned PlatformIO venv from `scripts/setup-pio.requirements` under `artifacts/deps/pio-venv`. Called automatically by wrappers if no `pio` is found. |
 | `build-sim.sh` | Build host simulator into `artifacts/build/pio/sim/program`; fetches deps/create venv as needed. `--clean`. |
-| `run-sim.sh` | Run simulator: default X11 window; `--shots [DIR]` deterministic headless screenshots (223 frames, default `artifacts/build/sim-shots`); `--control` headless `SIM_CONTROL=1` stdin driver. |
+| `run-sim.sh` | Run simulator: default X11 window; `--shots [DIR]` deterministic headless screenshots (201 frames, default `artifacts/build/sim-shots`); `--control` headless `SIM_CONTROL=1` stdin driver. |
 | `run-tests.sh` | Run the SeedKeeper C tests plus the PlatformIO host unit suites (16 suites, 182 test cases). |
 | `setup-e2e.sh` | Create e2e pytest venv from `firmware/e2e/requirements.txt`; prints python path. |
 | `run-e2e.sh` | Run the e2e suite (123 tests, including Nexus UI/SeedKeeper/unified features) against the project out-of-tree sim binary. |

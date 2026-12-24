@@ -49,5 +49,5 @@ Hard rules:
   three generated roots and preserves sibling artifacts.
 * Sim-first: use `scripts/build-sim.sh`, `scripts/run-sim.sh`,
   `scripts/run-tests.sh`, `scripts/run-e2e.sh`.  Current baseline is
-  182 unit tests, 123 e2e tests and 223 deterministic screenshot frames.
+  182 unit tests, 123 e2e tests and 201 deterministic screenshot frames.
 * Commit/push: local commits are the safety net; push only when told.

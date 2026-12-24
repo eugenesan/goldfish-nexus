@@ -12,7 +12,7 @@ live in the checkout's `artifacts/downloads/` (see `artifacts/README.md`,
 bash scripts/build-deps.sh        # pinned LVGL/libwally/mbedTLS/busybox
 bash scripts/build-sim.sh         # -> $GOLDFISH_NEXUS_TMP/artifacts/build/pio/sim/program
 bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
-bash scripts/run-sim.sh --shots   # 223 deterministic PPM frames
+bash scripts/run-sim.sh --shots   # 201 deterministic PPM frames
 bash scripts/run-tests.sh         # SeedKeeper C tests + 182 PlatformIO unit tests
 PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e
 ```

@@ -53,7 +53,7 @@ in `camera.md`; historical reports in `archive/`.
   `run-e2e.sh`, `run-sim.sh --shots`).  Generated output only under
   `GOLDFISH_NEXUS_TMP/artifacts/{build,deps,tests}`; SHA-256-pinned
   downloads in the checkout's `artifacts/downloads/`.  Host baseline
-  (see `status.md`): 182 unit tests, 123 e2e tests, 223 screenshot
+  (see `status.md`): 182 unit tests, 123 e2e tests, 201 screenshot
   frames.
 
 ## Upstream snapshot
@@ -121,7 +121,7 @@ All deviations are small and marked with `goldfish-nexus` comments:
 | `goldfish/firmware/platformio.ini` | `lib_deps` uses `symlink://lib/wally` and `symlink://${sysenv.GOLDFISH_NEXUS_LVGL_DIR}` instead of GitHub URLs/git fetch | Self-contained hash-pinned dependency cache via `scripts/build-deps.sh`; requires `scripts/env.sh` environment (wrappers provide it). |
 | `goldfish/firmware/lib/wally/build.py` | Reads `GOLDFISH_NEXUS_LIBWALLY_DIR`, falling back to upstream `.pio/libdeps` path | Builds libwally from the extracted pinned archive. |
 | `goldfish/firmware/version.py` | Writes `version.h` to `GOLDFISH_NEXUS_VERSION_HEADER` and appends its directory to `CPPPATH` when set; upstream path fallback | Keeps generated headers out of the source checkout. |
-| `goldfish/firmware/src/sim/main.cpp` | Added `platform_power_off()` (prints `[sim] power off`, exits); `run_shots()` sets `fake_clock = true` | Sim power-off hook; deterministic scripted screenshots (223 frames, bit-identical across runs). |
+| `goldfish/firmware/src/sim/main.cpp` | Added `platform_power_off()` (prints `[sim] power off`, exits); `run_shots()` sets `fake_clock = true` | Sim power-off hook; deterministic scripted screenshots (201 frames, bit-identical across runs). |
 | `goldfish/firmware/src/app/ui.h` | Declared `platform_power_off()` hook | Shared declaration; implemented by sim and target (`ui_wipe_and_power_off()` calls it). |
 | `goldfish/firmware/src/app/card_backend.h`, `src/sim/card_backend_sim.cpp` | Early mock card backend (since removed) | Superseded by the real SeedKeeper C stack (`seedkeeper_card.*`) with its own simulator virtual-card backend; see deviations below. |
 | `goldfish/firmware/e2e/device.py`, `goldfish/firmware/e2e/conftest.py` | `GOLDFISH_NEXUS_SIM_BINARY` override, skip upstream `pio run` when set | Runs upstream e2e against the project out-of-tree sim build. |
@@ -230,7 +230,7 @@ re-verifies unified digests.
 | `goldfish/firmware/src/app/theme.h`, `components/nexus5/bsp_nexus5.c` | Target logical height 426 (full 1080x1920, 4.5x fit-width, no bars); line-buffered 4.5x flush reuses horizontal expansion across repeated source rows; native camera preview blit inside the flush (overlay rects skipped so LVGL corners/chip stay solid); screensaver cadence 60 ms on target | Native-height UI fast path, kern-style 1:1 camera preview without logical downscale blocks, and lower idle CPU/power |
 | `goldfish/firmware/platformio.ini` | Sim build adds `-I../../components/nexus5` (path for the `goldfish/firmware` layout) | Host weak Analyze Device fallback includes shared header |
 | `goldfish/firmware/src/app/psbt_review.{cpp,h}` | Accept 0x21, custom sign/verify branch, `UNIFIED|ALL` review marker | §4.7 |
-| `goldfish/firmware/src/sim/main.cpp` | `power short`/`power long`/`saver` `SIM_CONTROL` commands; `run_shots` extended to 223 deterministic frames (menu/PowerOff/SeedKeeper/unified) | Sim-first verification |
+| `goldfish/firmware/src/sim/main.cpp` | `power short`/`power long`/`saver` `SIM_CONTROL` commands; `run_shots` extended to 201 deterministic frames (menu/PowerOff/SeedKeeper/unified) | Sim-first verification |
 | `goldfish/firmware/nexus_stack.py`, `platformio.ini`, `lib/wally/config/config.h` | `GOLDFISH_USE_PSA=1`; compile `crypto_utils.c`/`unified_sighash.c`; host libwally config `HAVE_EXPLICIT_BZERO=1` | Unified sighash build; wipe-strength bzero |
 | `goldfish/firmware/test/test_unified_sighash/`, `test/fixtures/unified_sighash_vectors.h`, `test/test_psbt/test_main.cpp` | 166-vector host test + 6 unified PSBT gate/sign/verify cases | §4.7 gate |
 | `goldfish/firmware/e2e/test_nexus_features.py` | New e2e for SeedKeeper flows, letter PIN acceptance and unified sign; legacy e2e updated (`"New / Load seed"`, hamburger/power-off/power button) | §4.9 e2e coverage |
