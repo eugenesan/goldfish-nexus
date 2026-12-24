@@ -1,0 +1,4 @@
+[submodule "goldfish"]
+	path = goldfish
+	url = https://github.com/eugenesan/goldfish.git
+	branch = master
