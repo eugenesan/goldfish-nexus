@@ -49,11 +49,21 @@ if [ ! -e goldfish/.git ]; then
             echo "setup-upstream: gitlink $target not fetchable from fork yet;" >&2
             echo "  re-applying local patches from outer history (recreated SHAs will differ until fork master is pushed)" >&2
             patches="$(mktemp -d "${TMPDIR:-/tmp}/nexus-patches.XXXXXX")"
+            # Patches come from the pre-rewrite backup branch (the rewritten
+            # master history no longer contains firmware/ commits).  Push
+            # that branch alongside master until fork master is pushed.
+            backup_ref=""
+            for r in refs/heads/backup/pre-submodule-rewrite-2026-12-24 \
+                     refs/remotes/origin/backup/pre-submodule-rewrite-2026-12-24; do
+                if git rev-parse -q --verify "$r" >/dev/null 2>&1; then
+                    backup_ref="$r"; break
+                fi
+            done
+            [ -n "$backup_ref" ] || { echo "setup-upstream: gitlink $target unfetchable and no backup branch with pre-rewrite history found; push fork master first" >&2; exit 1; }
             # End the range before the migration commit that deleted the
             # in-tree firmware/ (its patches would empty the tree again).
-            del="$(git log --format=%H --diff-filter=D -1 -- firmware/platformio.ini)"
-            range_end="${del:+$del^}"
-            git format-patch --binary -o "$patches" 1bcff9d..${range_end:-HEAD} -- firmware/
+            del="$(git log --format=%H --diff-filter=D -1 "$backup_ref" -- firmware/platformio.ini)"
+            git format-patch --binary -o "$patches" 1bcff9d..${del}^ -- firmware/
             git -C goldfish am --3way "$patches"/*.patch
             rm -rf -- "$patches"
             # Recreate the post-migration path fix (goldfish/firmware is one

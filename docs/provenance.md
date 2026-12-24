@@ -29,6 +29,12 @@
   `.gitmodules` therefore still uses the HTTPS fork URL, to be flipped
   to `git@github.com:eugenesan/goldfish.git` + `git submodule sync`),
   `setup-upstream.sh` re-applies those patches on fresh clones.
+- History was rewritten on 2026-12-24 (nothing pushed yet): the first
+  commit is now the submodule creation, followed by the glue commits with
+  `firmware/` filtered out (the subtree import `1bcff9d` no longer exists
+  on master).  Pre-rewrite history is preserved on local branch
+  `backup/pre-submodule-rewrite-2026-12-24` (also the patch source for
+  `setup-upstream.sh` fallback until fork `master` is pushed).
 - Historical scheme (retired): `goldfish/firmware/` was tracked via `git subtree`
   (import merge `1bcff9d`, split base `b8210f0`) with a bare mirror at
   `artifacts/downloads/goldfish.git` (~437 MiB, all refs incl. pull refs;
