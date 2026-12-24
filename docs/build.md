@@ -14,7 +14,7 @@ bash scripts/build-sim.sh         # -> $GOLDFISH_NEXUS_TMP/artifacts/build/pio/s
 bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
 bash scripts/run-sim.sh --shots   # 223 deterministic PPM frames
 bash scripts/run-tests.sh         # SeedKeeper C tests + 182 PlatformIO unit tests
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 122 e2e
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e
 ```
 
 Wrappers source `scripts/env.sh`; set `GOLDFISH_NEXUS_PIO_BIN` to reuse
@@ -74,6 +74,7 @@ git add goldfish && git commit -m "firmware: bump submodule"   # outer gitlink
 # portable commits from master, push a topic branch to the fork, open PR.
 ```
 
-`.gitmodules` uses the HTTPS fork URL until fork `master` is pushed
-from a machine with SSH credentials, then flip it to SSH +
-`git submodule sync goldfish`.  Full rationale/history: `provenance.md`.
+Fork `master` and the outer repo are pushed (SSH remotes in both).
+`.gitmodules` still carries the HTTPS fork URL — flip it to
+`git@github.com:eugenesan/goldfish.git` + `git submodule sync goldfish`
+when convenient.  Full rationale/history: `design.md`.

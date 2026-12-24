@@ -1,4 +1,60 @@
-# Provenance and local deviations
+# Design, provenance and deviations
+
+goldfish-nexus is a separate project: the Goldfish stateless signer
+(upstream `ea64363`, MIT) ported to the LG Nexus 5 as parallel bare
+images, borrowing platform code and knowledge from kern-nexus.  This
+file records the architecture and key decisions, the upstream
+snapshot/fork scheme, and every deviation from upstream and from the
+borrowed kern-nexus code.  Current progress and open items live in
+`status.md`; build/device recipes in `build.md`; the camera pipeline
+in `camera.md`; historical reports in `archive/`.
+
+## Architecture and key decisions
+
+- **Target/delivery:** one static ARMv7 hard-float binary is PID 1
+  (supervisor) on bare Linux 7.3 (`qcom-msm8974-7.3.y-wipe`, declared
+  LTS through end of 2028) from the shared `../linux` tree; `env.sh`
+  verifies the tree is at that branch tip and clean.  Dev images are
+  `fastboot boot`ed only (never flash `boot`); release images are
+  delivered to `recovery`.  Normal delivery starts the signer only
+  from a complete power-off with USB disconnected.
+- **Stateless invariants (from upstream Goldfish, kept):** seed/keys
+  in RAM only, app writes nothing to flash, no PIN/settings storage
+  (brightness/screensaver/session settings are RAM-only), no local
+  RNG on the signer (entropy is user rolls/coins/draw, or the
+  SeedKeeper card's generator for card-new), native-segwit scope,
+  strict PSBT review rules.  No network code at all: NFC is the only
+  wireless interface, and no Python/MicroPython runs on the target.
+- **Bare init:** the binary itself mounts proc/sysfs/devtmpfs (plus
+  configfs/debugfs in dev), forks the firmware servant and serial
+  shells before any threads exist, then forks the app under the
+  PID 1 supervisor.  Nothing mounts device storage — there is no
+  `/data` mount/wipe/format/fsck anywhere.  On power-off the
+  supervisor kills/reaps all children and wipe-reboots, relying on
+  `exit_mm` + `INIT_ON_FREE` to zero freed RAM before reset.
+  Release builds compile the serial shell out and ship no busybox;
+  dev builds keep the native bare-sh front door (busybox ash via its
+  `sh` command), `--selftest` and the `ui_cmd` FIFO hooks.
+- **Firmware:** fork submodule (below) carrying the §4.9 UI
+  revisions (Home/Wallet hamburger menu, Power-off page, short/long
+  power button, SeedKeeper hub/new/load/save, Settings/About with
+  folded-in Analyze Device), real SeedKeeper/NFC over BCM2079x
+  (secure channel required, PIN-first, any printable 4..16 chars,
+  plaintext refused), and unified sighash `0x21` (`UNIFIED|ALL`) for
+  segwit-v0 ECDSA only, gated by the 166-vector test table.
+- **Display/camera:** the logical 240x426 UI is scaled 4.5x to fill
+  the 1080x1920 panel (native metrics/fonts are an open item, see
+  `status.md`).  Camera preview is kern-style native: raw 1080x1080
+  frames blitted 1:1 into fb0 inside the LVGL flush (overlay rects
+  skipped), background decode worker, no pyramid/cadence caps;
+  screensaver idle (60 s) closes camera pages, session timeout
+  (300 s) wipes and powers off.  Details in `camera.md`.
+- **Build:** sim-first (`scripts/build-sim.sh`, `run-tests.sh`,
+  `run-e2e.sh`, `run-sim.sh --shots`).  Generated output only under
+  `GOLDFISH_NEXUS_TMP/artifacts/{build,deps,tests}`; SHA-256-pinned
+  downloads in the checkout's `artifacts/downloads/`.  Host baseline
+  (see `status.md`): 182 unit tests, 123 e2e tests, 223 screenshot
+  frames.
 
 ## Upstream snapshot
 
@@ -32,13 +88,13 @@
   the commits where the underlying features originated (Home ghost
   button/menu label, smaller About hashes, battery/worker-thread/
   whole-page-About changes).  Pre-rebuild tip preserved on local fork
-  branch `backup/pre-rebuild-2026-12-24`.  Until fork `master` is
-  pushed from a machine with SSH credentials (this machine has none;
-  `.gitmodules` therefore still uses the HTTPS fork URL, to be flipped
-  to `git@github.com:eugenesan/goldfish.git` + `git submodule sync`),
-  `setup-upstream.sh` is a plain sparse+blobless submodule init and
-  requires the fork gitlink to be pushed first.
-- History was rewritten on 2026-12-24 (nothing pushed yet): the first
+  branch `backup/pre-rebuild-2026-12-24`.  Fork `master` and the
+  outer repo were pushed on 2026-12-24 (SSH remotes in both).
+  `.gitmodules` still carries the HTTPS fork URL (the repo is public,
+  so clones work either way); flip it to
+  `git@github.com:eugenesan/goldfish.git` + `git submodule sync
+  goldfish` when convenient.
+- Outer history was rewritten on 2026-12-24 (before the first push): the first
   commit is now the submodule creation, followed by the glue commits with
   `firmware/` filtered out (the subtree import `1bcff9d` no longer exists
   on master).  Pre-rewrite history is preserved on local branch
@@ -55,13 +111,8 @@
   target roots; build wrappers keep the default mkdir behavior.
 - Upstream `docs/screens/` PNGs are part of the imported tree; project-generated
   screenshots are emitted as PPM under the target root's `artifacts/build/`.
-- Project docs were reorganized after Phase 1: `docs/status.md` (current
-  picture/open items), `docs/build.md` and `docs/camera.md` are the live
-  docs; `docs/bootstrap.md`, `docs/task0-report.md`,
-  `docs/phase1-report.md` and the sync-task brief moved to
-  `docs/archive/` as historical records.
 
-## Task 0 local deviations from upstream
+## Deviations from upstream: build/sim integration
 
 All deviations are small and marked with `goldfish-nexus` comments:
 
@@ -70,16 +121,15 @@ All deviations are small and marked with `goldfish-nexus` comments:
 | `goldfish/firmware/platformio.ini` | `lib_deps` uses `symlink://lib/wally` and `symlink://${sysenv.GOLDFISH_NEXUS_LVGL_DIR}` instead of GitHub URLs/git fetch | Self-contained hash-pinned dependency cache via `scripts/build-deps.sh`; requires `scripts/env.sh` environment (wrappers provide it). |
 | `goldfish/firmware/lib/wally/build.py` | Reads `GOLDFISH_NEXUS_LIBWALLY_DIR`, falling back to upstream `.pio/libdeps` path | Builds libwally from the extracted pinned archive. |
 | `goldfish/firmware/version.py` | Writes `version.h` to `GOLDFISH_NEXUS_VERSION_HEADER` and appends its directory to `CPPPATH` when set; upstream path fallback | Keeps generated headers out of the source checkout. |
-| `goldfish/firmware/src/sim/main.cpp` | Added `platform_power_off()` (prints `[sim] power off`, exits); `run_shots()` sets `fake_clock = true` | Task 0 power-off test hook; deterministic scripted screenshots (195 frames, bit-identical across runs). |
-| `goldfish/firmware/src/app/ui.h` | Declared `platform_power_off()` hook | Shared declaration for planned power-off flow; Nexus/board/web implementations still to add before calling it. |
-| `goldfish/firmware/src/app/card_backend.h` | New SeedKeeper/NFC backend boundary | Task 0 stand-in interface for planned card-source / Save-to-card / maintenance screens. |
-| `goldfish/firmware/src/sim/card_backend_sim.cpp` | New in-memory simulator card (PIN `1234`, preloaded 12-word seed, list/export/save/delete) | Lets those screens be exercised headlessly before the device port; no app UI calls it yet. |
+| `goldfish/firmware/src/sim/main.cpp` | Added `platform_power_off()` (prints `[sim] power off`, exits); `run_shots()` sets `fake_clock = true` | Sim power-off hook; deterministic scripted screenshots (223 frames, bit-identical across runs). |
+| `goldfish/firmware/src/app/ui.h` | Declared `platform_power_off()` hook | Shared declaration; implemented by sim and target (`ui_wipe_and_power_off()` calls it). |
+| `goldfish/firmware/src/app/card_backend.h`, `src/sim/card_backend_sim.cpp` | Early mock card backend (since removed) | Superseded by the real SeedKeeper C stack (`seedkeeper_card.*`) with its own simulator virtual-card backend; see deviations below. |
 | `goldfish/firmware/e2e/device.py`, `goldfish/firmware/e2e/conftest.py` | `GOLDFISH_NEXUS_SIM_BINARY` override, skip upstream `pio run` when set | Runs upstream e2e against the project out-of-tree sim build. |
 
 New project files: `scripts/` (see `scripts/README.md`),
 `scripts/setup-pio.requirements` (moved from `requirements/platformio.txt`,
 copied verbatim from upstream `.github/requirements/platformio.txt`), `artifacts/README.md`, `README.md`,
-`AGENTS.md`, `docs/archive/task0-report.md`, this file.
+`AGENTS.md`, this file.
 
 ## Third-party dependency pins
 
@@ -94,7 +144,7 @@ copied verbatim from upstream `.github/requirements/platformio.txt`), `artifacts
 | Unity (test only) | PlatformIO registry `throwtheswitch/Unity@^2.6.1` | not pinned in archive cache | Fetched by PlatformIO during first `pio test`; gap noted in `docs/archive/task0-report.md` |
 
 
-## Phase 1 / 1a / 1b borrowings from kern-nexus (2026-12-23)
+## Borrowings from kern-nexus (copied 2026-12-23)
 
 Source: `/home/user/Develop/src/kern-nexus` worktree at commit
 `0da2c36` (`kern: battery icon bolt on VBUS and 2s refresh`, 2026-12-23),
@@ -114,7 +164,7 @@ goldfish-nexus deviations are listed here.
 | `components/camera/*` | Copied from kern-nexus except: `fw/cpp_firmware_v1_2_0.fw` dropped; `camd.c` quiesce grace window shortened 15 s -> 1 s; 3.4 transport branches kept only where shared source still has them | Linux 7.3 uses the mainline V4L2/CAMSS RAW backend only (no CPP firmware); idle quiesce must stop streaming promptly for power/heat |
 | `components/nexus5/kernel-configs/*` | Only `7.3.config` and `all.banlist` kept; `3.4.config`, `3.4-dev.config`, `6.16.config` removed | goldfish-nexus targets Linux 7.3 only |
 | `components/nexus5/reboot_bootloader.c` | Copied verbatim | Dev helper binary in initramfs |
-| `components/nexus5/bsp_nexus5.c` | Display creation/flush adapted: 240×320 logical XRGB8888 buffer scaled uniformly to panel width (4.5× -> 1080×1440, centered, 240 px top/bottom bars) via cached source-index maps (no per-pixel 64-bit division), custom Synaptics pointer mapping back onto that canvas, `LV_USE_LINUX_FBDEV 0`, `lv_tick_set_cb(monotonic ms)` added, R/B swap only on 3.4 MDP path; minimal compatibility headers gained `extern "C"` | Goldfish Phase 1 fast path uses its own 240×320 UI/logical buffer; uniform fit-width avoids 4:3→9:16 vertical stretch; cached maps keep touch response immediate; LVGL fbdev driver removal required explicit tick source; Goldfish C++ |
+| `components/nexus5/bsp_nexus5.c` | Display creation/flush adapted: 240x426 logical XRGB8888 buffer scaled uniformly 4.5x to panel width via cached source-index maps (no per-pixel 64-bit division), custom Synaptics pointer mapping back onto that canvas, `LV_USE_LINUX_FBDEV 0`, `lv_tick_set_cb(monotonic ms)` added, R/B swap only on 3.4 MDP path; minimal compatibility headers gained `extern "C"` | Goldfish fast path uses its own logical UI buffer; uniform fit-width avoids 4:3→9:16 vertical stretch; cached maps keep touch response immediate; LVGL fbdev driver removal required explicit tick source; Goldfish C++ |
 | `components/nexus5/bare_init.{c,h}` | shell `verify` calls adapted `device_verify_measure()` (no Kern files fields); header wrapped `extern "C"`; kern ancestry removed: no `/data` persist mount/wipe/format/fsck functions (stateless signer; shell `wipeflash` command removed too), BCB snapshot/wipe handling dropped (BCB clear/set-command boot hygiene kept), cmdline knobs renamed `kern_bare.*` -> `goldfish_bare.*`, log prefix `kern-nexus bare` -> `goldfish-nexus bare`, macros `KERN_BARE_*` -> `GOLDFISH_BARE_*`, runtime dir `/tmp/kern` -> `/tmp/goldfish` | Goldfish keeps no persistent state, so device-storage handling is dead weight and audit surface; keeps borrowed PID1/supervisor/BCB-clear/serial shell/firmware servant |
 | `components/nexus5/lv_conf.h` | Adapted from Goldfish `goldfish/firmware/include/lv_conf.h` + kern-nexus nexus5 conf: `LV_COLOR_DEPTH 32`, `LV_USE_OS LV_OS_NONE`, built-in TLSF pool 512 KiB (`lv_tlsf_block_size` used by Goldfish's `lvgl_wipe_free`), `LV_USE_EVDEV 1`, `LV_USE_QRCODE 1`, `LV_USE_CANVAS 1`, dark default theme, Montserrat 14 default, `LV_DEF_REFR_PERIOD 15`, fbdev driver 0 | Single-threaded UI loop avoids LVGL pthread render thread on 4-byte-aligned builtin heap (ARM `ldrexd` alignment fault); Goldfish's free-list scrubbing needs the builtin allocator; upstream minimal Goldfish feature set |
 | `components/nexus5/include/{esp_err.h,esp_lvgl_port.h,bsp/esp-bsp.h,bsp/pmic.h,bsp/display_security.h}` | New minimal compatibility headers adapted from kern simulator stubs; `extern "C"` guards | Borrowed BSP compiles without ESP-IDF/FreeRTOS |
@@ -143,10 +193,11 @@ New files in `components/goldfish/`:
   `platform_parallel`, BSP backlight, BCB+IMEM reboot-to-bootloader,
   BSP PMIC power-off/wipe path.
 - `device_verify.{c,h}` (new): adapted from kern-nexus
-  `components/nexus5/device_verify.{c,h}` without Kern files hashing;
-  partition/GPT/boot/recovery hashes, Bootloader/boot reason/BCB/hint,
-  uname and global `goldfish-device-fingerprint-v1` fingerprint; extern C,
-  log prefix `goldfish-nexus verify`.
+  `components/nexus5/device_verify.{c,h}` without file-state hashing;
+  partition/GPT/boot/recovery hashes, lock flag, uname (only kernel
+  line; boot-reason/BCB fields dropped) and global
+  `goldfish-device-fingerprint-v1` fingerprint; extern C, log prefix
+  `goldfish-nexus verify`.
 - `scripts/dev/*` (new): adapted from kern-nexus device helpers for
   goldfish fastboot/recovery deploy and serial screen/transfer diagnostics
   (`screen-grab.py`, `uart_exec.py`, `uart_capture.py`, `serial-cmd.py`,
@@ -166,26 +217,25 @@ is kern's 166-vector table ported to a C fixture.  `psbt_review.{cpp,h}`
 gates/accepts 0x21, shows `UNIFIED|ALL`, signs via the custom path and
 re-verifies unified digests.
 
-## Phase 1 deviations from upstream Goldfish (`goldfish/firmware/`)
+## Deviations from upstream Goldfish: signer UI, SeedKeeper, camera
 
 | File | Change | Reason |
 |---|---|---|
-| `goldfish/firmware/src/app/ui.cpp`, `ui.h` | Home (and Wallet) top-right hamburger menu (PowerOff, SeedKeeper, Settings, About); PowerOff page + short/long power-button hooks; New/Load Seed renamed with SeedKeeper new/load; Back up SeedKeeper save row; SeedKeeper hub/identify/info/list/properties/delete/PIN/label screens and flows; review `UNIFIED|ALL` chip; `ui_sk_*` scripted hooks; card PIN uses standard text keyboard (4..16 printable characters, not numeric-only); busy screen after PIN loads without fade (avoids overlap while NFC blocks); preview tap triggers AE/AF while zoom chip toggles 2x; battery indication at top-left of Home/Wallet (kern battery.c port via platform_battery_state hooks) and battery line on About; power-off page shows light device fingerprint (worker-measured), About referral, second wipe-reboot note and charger-connected warning (kern ui/power.c port); SeedKeeper busy page gains topbar back + bottom Cancel (PIN/label pages explicit Cancel on target); Analyze Device folded to the end of the About page as a scroll section (separate screen removed; boot-reason/BCB/boot-hint fields and their device_verify readers dropped; uname is the only kernel line); default brightness 50%; Forget seed hint "Power off does it too"; hides home version/Update tap; target Settings (brightness slider, screensaver, session timeout choices), About (version, Linux 7.3 LTS note, Analyze Device) and Analyze Device screens (pthread worker on target, BSP device fingerprint/partition/BCB/boot/uname readout); RAM-only session timeout default 300 s auto wipe/power-off, screensaver default 60 s; shared `ui_wipe_and_power_off()`; Turn-screen hidden on target; preview area-average downscale; target camera scan cadence ~10 fps and preview repaint 150 ms; `scanstats`/`preview` dev hooks | Required §4.9/§4.6 UI revisions, parked Settings/About/Analyze/session-timeout work, camera noise/power fixes and device review fixes |
-| `goldfish/firmware/src/app/seedkeeper_card.{h,cpp}` (new) | Real `nfc`/`seedkeeper` C-stack card session/ops (identify, PIN-first login/relogin with secure channel required, info/list/export/delete, card-generated new seed with temp deletion, BIP39 load/save with stored passphrase support, fingerprint words) | Replaces Task 0 mock `card_backend` |
+| `goldfish/firmware/src/app/ui.cpp`, `ui.h` | Home (and Wallet) top-right hamburger menu (Power off, SeedKeeper, Settings, About); Power-off page + short/long power-button hooks; New/Load Seed renamed with SeedKeeper new/load; Back up SeedKeeper save row; SeedKeeper hub/identify/info/list/properties/delete/PIN/label screens and flows; review `UNIFIED|ALL` chip; `ui_sk_*` scripted hooks; card PIN uses standard text keyboard (4..16 printable characters, not numeric-only); busy screen after PIN loads without fade (avoids overlap while NFC blocks); preview tap triggers AE/AF while zoom chip toggles 2x; battery indication at top-left of Home/Wallet (kern battery.c port via platform_battery_state hooks) and battery line on About; power-off page shows light device fingerprint (worker-measured), About referral, second wipe-reboot note and charger-connected warning (kern ui/power.c port); SeedKeeper busy page gains topbar back + bottom Cancel (PIN/label pages explicit Cancel on target); Analyze Device folded to the end of the About page as a scroll section (separate screen removed; boot-reason/BCB/boot-hint fields and their device_verify readers dropped; uname is the only kernel line); default brightness 50%; Forget seed hint "Power off does it too"; hides home version/Update tap; target Settings (brightness slider, screensaver, session timeout choices), About (version, Linux 7.3 LTS note, Analyze Device) and Analyze Device screens (pthread worker on target, BSP device fingerprint/partition/BCB/boot/uname readout); RAM-only session timeout default 300 s auto wipe/power-off, screensaver default 60 s; shared `ui_wipe_and_power_off()`; Turn-screen hidden on target; preview area-average downscale; target camera scan cadence ~10 fps and preview repaint 150 ms; `scanstats`/`preview` dev hooks | Required §4.9/§4.6 UI revisions, parked Settings/About/Analyze/session-timeout work, camera noise/power fixes and device review fixes |
+| `goldfish/firmware/src/app/seedkeeper_card.{h,cpp}` (new) | Real `nfc`/`seedkeeper` C-stack card session/ops (identify, PIN-first login/relogin with secure channel required, info/list/export/delete, card-generated new seed with temp deletion, BIP39 load/save with stored passphrase support, fingerprint words) | Replaces the early mock `card_backend` (removed) |
 | `goldfish/firmware/src/app/{seedkeeper_card.cpp,psbt_review.*,ui.cpp,sim/main.cpp}` | `card_backend.h`/`sim/card_backend_sim.cpp` removed | Superseded by real C stack + simulator mock backend |
 | `goldfish/firmware/src/app/{unified_sighash.*,crypto_utils.*}` (new) | Kern unified sighash transplant + PSA/fallback SHA-256 | §4.7 unified sighash required |
 | `goldfish/firmware/src/app/qrscan.{cpp,h}` | Native-frame decode only (an intermediate resolution pyramid + cadence caps were tried for CPU and reverted: they hurt preview rate/lag).  Target-only native-preview hooks (`platform_camera_preview_*`) | Kern-style native preview + background decode keeps the preview at the camd publish rate independent of quirc; dense QR keeps every sensor pixel |
 | `goldfish/firmware/src/app/ui.cpp` (target scan path) | Background decode worker thread (latest-frame queue + 4-deep payload ring, synchronous fallback), native-preview presentation with LVGL overlay rects, screensaver-idle closes camera pages (short power press too) | Preview/touch stay responsive while a dense code identifies; camera power is bounded by the saver timer instead of the session timeout |
 | `goldfish/firmware/src/app/theme.h`, `components/nexus5/bsp_nexus5.c` | Target logical height 426 (full 1080x1920, 4.5x fit-width, no bars); line-buffered 4.5x flush reuses horizontal expansion across repeated source rows; native camera preview blit inside the flush (overlay rects skipped so LVGL corners/chip stay solid); screensaver cadence 60 ms on target | Native-height UI fast path, kern-style 1:1 camera preview without logical downscale blocks, and lower idle CPU/power |
-| `goldfish/firmware/platformio.ini` | Sim build adds `-I../components/nexus5` | Host weak Analyze Device fallback includes shared header |
+| `goldfish/firmware/platformio.ini` | Sim build adds `-I../../components/nexus5` (path for the `goldfish/firmware` layout) | Host weak Analyze Device fallback includes shared header |
 | `goldfish/firmware/src/app/psbt_review.{cpp,h}` | Accept 0x21, custom sign/verify branch, `UNIFIED|ALL` review marker | §4.7 |
 | `goldfish/firmware/src/sim/main.cpp` | `power short`/`power long`/`saver` `SIM_CONTROL` commands; `run_shots` extended to 223 deterministic frames (menu/PowerOff/SeedKeeper/unified) | Sim-first verification |
 | `goldfish/firmware/nexus_stack.py`, `platformio.ini`, `lib/wally/config/config.h` | `GOLDFISH_USE_PSA=1`; compile `crypto_utils.c`/`unified_sighash.c`; host libwally config `HAVE_EXPLICIT_BZERO=1` | Unified sighash build; wipe-strength bzero |
 | `goldfish/firmware/test/test_unified_sighash/`, `test/fixtures/unified_sighash_vectors.h`, `test/test_psbt/test_main.cpp` | 166-vector host test + 6 unified PSBT gate/sign/verify cases | §4.7 gate |
-| `goldfish/firmware/e2e/test_nexus_features.py` | New e2e for SeedKeeper flows, letter PIN acceptance and unified sign; legacy e2e updated (`"New / Load Seed"`, hamburger/PowerOff/power button) | §4.9 e2e coverage |
+| `goldfish/firmware/e2e/test_nexus_features.py` | New e2e for SeedKeeper flows, letter PIN acceptance and unified sign; legacy e2e updated (`"New / Load seed"`, hamburger/power-off/power button) | §4.9 e2e coverage |
 
-`docs/archive/task0-report.md` gaps 1–4 and 11 (power-off, NFC/SeedKeeper, unified
-sighash, physical input, revised UI entries) are implemented in Phase 1; the
-remaining Task 0 gaps (Unity/e2e pinning, release/3.4/6.16 device validation,
-screenshot conversion, version/tag policy) remain open as noted in
-`docs/archive/phase1-report.md`.
+Remaining open items (native UI metrics/fonts, release delivery test,
+real-card flow with a disposable secret, Unity/e2e dependency pinning,
+screenshot PNG conversion, version/tag policy) are tracked in
+`docs/status.md`; early-gap analysis lives in `docs/archive/`.

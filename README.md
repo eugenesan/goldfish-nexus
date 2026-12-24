@@ -8,15 +8,17 @@ kern-nexus; kern images stay untouched and default.
 
 Start with [`docs/status.md`](docs/status.md) (current picture and open
 items); build/device recipes are in [`docs/build.md`](docs/build.md),
-the camera pipeline in [`docs/camera.md`](docs/camera.md), and upstream
-snapshot/deviations in [`docs/provenance.md`](docs/provenance.md).
-Historical bootstrap, Task 0 and Phase 1 reports are archived under
-[`docs/archive/`](docs/archive/).
+the camera pipeline in [`docs/camera.md`](docs/camera.md), and
+architecture/design decisions, upstream snapshot and deviations in
+[`docs/design.md`](docs/design.md).  Historical bootstrap and early
+development reports are archived under [`docs/archive/`](docs/archive/).
 
-## Current state — Phase 1 complete (Phase 2 UI adaptation next)
+## Current state
 
 The project builds and runs both the desktop simulator and a bootable Nexus 5
-dev image; see `docs/status.md` for verification and remaining gaps:
+dev image; the target is complete for day-to-day signing use (simulator,
+device, SeedKeeper card, camera QR).  See `docs/status.md` for the
+current picture, verification baseline and remaining gaps:
 
 - `goldfish/` — Goldfish submodule (sparse, blobless clone of our fork
   `eugenesan/goldfish`, branch `master`); `goldfish/firmware/` holds the
@@ -38,18 +40,18 @@ dev image; see `docs/status.md` for verification and remaining gaps:
   `--recurse-submodules` (full objects, all refs).  Daily firmware work,
   rebasing onto upstream and PRs happen inside `goldfish/` with normal
   git tools; the outer repo only bumps the gitlink.  See
-  `docs/provenance.md` and `docs/build.md`.
+  `docs/design.md` and `docs/build.md`.
 
 The Nexus 5 target is a static ARM CMake build (`components/goldfish/`) with
 in-process camd, full-res camera frames for quirc, AE/AF trigger, real
 SeedKeeper/NFC (BCM2079x), unified sighash 0x21 support and the §4.9 UI
-revisions (hamburger menu on Home/Wallet, PowerOff page + short/long power
-button, SeedKeeper hub/load/new/save, New/Load Seed menu, Back up save row).
+revisions (hamburger menu on Home/Wallet, Power-off page + short/long power
+button, SeedKeeper hub/load/new/save, New / Load seed menu, Back up save row).
 The target renders the 240×426 logical UI at uniform 4.5× to fill the
 1080×1920 panel, with custom touch mapping and a kern-style native
 camera preview (full-resolution frames blitted straight to fb0,
-background decode worker); native 1080×1920 UI metrics/fonts are
-Phase 2.  Device verification history is in `docs/archive/phase1-report.md`.
+background decode worker).  Native 1080×1920 UI metrics/fonts are an
+open item tracked in `docs/status.md`.
 
 ## Quick start
 

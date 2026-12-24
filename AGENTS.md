@@ -2,8 +2,9 @@
 
 Read `docs/status.md` first (current picture and open items), then
 `docs/build.md` / `docs/camera.md` for the area you touch and
-`docs/provenance.md` (upstream snapshot + deviations).  Historical
-bootstrap/Task 0/Phase 1 reports live in `docs/archive/`.
+`docs/design.md` (architecture/decisions, upstream snapshot +
+deviations).  Historical bootstrap and early development reports
+live in `docs/archive/`.
 
 Project shape: `goldfish-nexus` is a **separate project** borrowing code and
 knowledge from kern-nexus, targeting the LG Nexus 5 as parallel bare images.
@@ -14,7 +15,7 @@ the outer repo tracks only the gitlink.  Initialize a fresh clone with
 `scripts/setup-upstream.sh` (sparse+blobless) — never
 `--recurse-submodules`.  Keep local changes in small topic commits in
 whichever repo they belong to.  Record every deviation from upstream in
-`docs/provenance.md`.
+`docs/design.md`.
 
 Hard rules:
 
