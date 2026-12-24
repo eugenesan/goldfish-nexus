@@ -3,7 +3,7 @@
 
 Adapted from kern-nexus scripts/image-fingerprint.py.  Works on any Android
 boot image with the ANDROID! header and prints the file/logical SHA-256 and
-the four BIP39 fingerprint words (from firmware/src/app/bip39_english.cpp).
+the four BIP39 fingerprint words (from goldfish/firmware/src/app/bip39_english.cpp).
 
   file sha256      sha256(the .img file on disk)
   logical sha256   sha256(header page || kernel bytes || ramdisk bytes)
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORDLIST = ROOT / "firmware/src/app/bip39_english.cpp"
+WORDLIST = ROOT / "goldfish/firmware/src/app/bip39_english.cpp"
 
 
 def load_words():
