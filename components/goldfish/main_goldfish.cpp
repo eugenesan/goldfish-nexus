@@ -102,6 +102,8 @@ static void ui_cmd_run(char *line) {
     for (const char *p = arg; *p; p++)
       ui_sk_pin_key(*p - '0');
     ui_sk_pin_ok();
+  } else if (strcmp(cmd, "sk_cancel") == 0) {
+    ui_sk_cancel();
   } else if (strcmp(cmd, "label") == 0 && arg) {
     ui_sk_label_ok(strcmp(arg, "default") == 0 ? nullptr : arg);
   } else if (strcmp(cmd, "screensaver") == 0) {
