@@ -18,8 +18,9 @@ Historical bootstrap, Task 0 and Phase 1 reports are archived under
 The project builds and runs both the desktop simulator and a bootable Nexus 5
 dev image; see `docs/status.md` for verification and remaining gaps:
 
-- `firmware/` — Goldfish application, sim, tests and e2e populated from
-  upstream commit `ea64363` (MIT, copied to `LICENSE`).
+- `goldfish/` — Goldfish submodule (sparse, blobless clone of our fork
+  `eugenesan/goldfish`, branch `master`); `goldfish/firmware/` holds the
+  application, sim, tests and e2e based on upstream `ea64363` (MIT).
 - `scripts/` — target-root helpers, pinned dependency fetcher, PlatformIO
   wrappers for the sim/tests/e2e, and the Nexus kernel/goldfish/image
   builders (`build-kernel.sh`, `build-goldfish.sh`, `build-image.sh`).
@@ -28,19 +29,16 @@ dev image; see `docs/status.md` for verification and remaining gaps:
   `goldfish` target entry/platform/CMake files.
 - `artifacts/downloads/` — persistent SHA-256-pinned source archives
   (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`, mbedTLS
-  3.6.7, busybox 1.36.1, e2fsprogs 1.47.2) and the full upstream bare mirror
-  `goldfish.git` (ignored by git).
-- Upstream updates use standard `git subtree`: `firmware/` carries the
-  upstream `firmware/` history (imported with `git subtree split
-  --prefix=firmware` + `git subtree add`); run `bash scripts/sync-upstream.sh
-  [--fetch] [--ref REF]` to split a newer upstream ref via a temporary `/tmp`
-  worktree, keep the split commit in the project private ref
-  `refs/goldfish-nexus/firmware-split`, and merge it with `git subtree
-  merge --prefix=firmware` into our modified `firmware/` (repeated/older/
-  outside-only syncs are no-ops; conflicts leave standard Git merge state).
-  `bash scripts/goldfish-worktree.sh [ref]` spawns a temporary full-upstream
-  worktree under `/tmp` on demand; `--remove DIR` removes it.  Detailed
-  synchronization notes and recovery steps are in `docs/provenance.md`.
+  3.6.7, busybox 1.36.1, e2fsprogs 1.47.2) (ignored by git).
+- Upstream tracking uses a submodule: `goldfish/` is a sparse (firmware/
+  only), blobless, single-branch clone of our fork
+  (`eugenesan/goldfish`, branch `master`) with `upstream`
+  (`getAlby/goldfish`) as a fetch-only remote inside it.  Initialize it
+  with `bash scripts/setup-upstream.sh` after cloning — do **not** use
+  `--recurse-submodules` (full objects, all refs).  Daily firmware work,
+  rebasing onto upstream and PRs happen inside `goldfish/` with normal
+  git tools; the outer repo only bumps the gitlink.  See
+  `docs/provenance.md` and `docs/build.md`.
 
 The Nexus 5 target is a static ARM CMake build (`components/goldfish/`) with
 in-process camd, full-res camera frames for quirc, AE/AF trigger, real
@@ -56,6 +54,8 @@ Phase 2.  Device verification history is in `docs/archive/phase1-report.md`.
 ## Quick start
 
 ```sh
+git clone <this-repo> && cd goldfish-nexus
+bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless; NOT --recurse-submodules)
 bash scripts/build-deps.sh          # verify/fetch pinned archives into the checkout
 bash scripts/build-sim.sh           # build simulator -> /tmp/goldfish-nexus/artifacts/build/pio/sim/program
 bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (223 PPMs)

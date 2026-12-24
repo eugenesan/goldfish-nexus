@@ -7,15 +7,14 @@ bootstrap/Task 0/Phase 1 reports live in `docs/archive/`.
 
 Project shape: `goldfish-nexus` is a **separate project** borrowing code and
 knowledge from kern-nexus, targeting the LG Nexus 5 as parallel bare images.
-`firmware/` carries the upstream Goldfish `firmware/` history via standard
-`git subtree` (base `ea64363`), with our local changes as normal commits on
-top.  The full upstream repo lives only as a bare mirror at
-`artifacts/downloads/goldfish.git`; use `scripts/goldfish-worktree.sh [ref]`
-for a temporary `/tmp` worktree when you need the full tree.  Pull upstream
-updates with `scripts/sync-upstream.sh [--fetch] [--ref REF]` (subtree split
-into the project's `refs/goldfish-nexus/firmware-split` private ref +
-`git subtree merge`) and keep local changes in small topic commits.  Record every deviation
-from upstream in `docs/provenance.md`.
+`goldfish/` is a submodule of our fork `eugenesan/goldfish` (branch
+`master`, based on upstream `ea64363`); firmware work happens inside it
+with normal git (rebase onto its `upstream` remote = getAlby/goldfish),
+the outer repo tracks only the gitlink.  Initialize a fresh clone with
+`scripts/setup-upstream.sh` (sparse+blobless) — never
+`--recurse-submodules`.  Keep local changes in small topic commits in
+whichever repo they belong to.  Record every deviation from upstream in
+`docs/provenance.md`.
 
 Hard rules:
 

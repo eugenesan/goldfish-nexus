@@ -15,7 +15,6 @@ bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
 bash scripts/run-sim.sh --shots   # 223 deterministic PPM frames
 bash scripts/run-tests.sh         # SeedKeeper C tests + 182 PlatformIO unit tests
 PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 122 e2e
-bash scripts/test-sync-upstream.sh   # disposable upstream-sync regression tests
 ```
 
 Wrappers source `scripts/env.sh`; set `GOLDFISH_NEXUS_PIO_BIN` to reuse
@@ -50,17 +49,32 @@ first (`devmem 0x100f0000 32 0` in the busybox shell), then use
 Device helpers from kern-nexus, adapted for goldfish fastboot/recovery
 images, live in `scripts/dev/` (see its README).
 
-## Upstream sync
+## Upstream tracking (submodule)
 
-`firmware/` follows upstream Goldfish via `git subtree` with the full
-repo kept as a bare mirror in `artifacts/downloads/goldfish.git`:
+`goldfish/` is a submodule of our fork (`eugenesan/goldfish`, branch
+`master`, based on `ea64363`) with getAlby/goldfish as fetch-only remote
+`upstream` inside it.  Initialize a fresh clone with:
 
 ```sh
-bash scripts/sync-upstream.sh [--fetch] [--ref REF]   # merge, never reset
-bash scripts/goldfish-worktree.sh [ref]               # temporary full-tree worktree
+bash scripts/setup-upstream.sh   # sparse (firmware/ only) + blobless clone
 ```
 
-Split commits live in the project's private ref
-`refs/goldfish-nexus/firmware-split`; repeated/older/outside-only
-syncs are no-ops and conflicts leave standard Git merge state.  Full
-semantics and recovery steps: `provenance.md`.
+**Do not use `--recurse-submodules`** (or plain `git submodule update
+--init`): they fetch full objects for all refs (~289-437 MiB) without
+sparse checkout.  The setup script clones blobless+single-branch into
+`.git/modules/goldfish`, applies sparse checkout, and wires remotes.
+
+```sh
+# daily firmware work (inside goldfish/)
+git -C goldfish fetch upstream
+git -C goldfish rebase upstream/master        # meld/lazygit work normally here
+git -C goldfish push origin master            # fork (SSH machine)
+git add goldfish && git commit -m "firmware: bump submodule"   # outer gitlink
+# upstream PRs: branch off upstream/master in goldfish/, cherry-pick the
+# portable commits from master, push a topic branch to the fork, open PR.
+```
+
+Until fork `master` is pushed from a machine with SSH credentials,
+`.gitmodules` uses the HTTPS fork URL and `setup-upstream.sh` re-applies
+the local patches on fresh clones.  Full rationale/history:
+`provenance.md`.
