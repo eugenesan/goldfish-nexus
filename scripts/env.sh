@@ -66,6 +66,15 @@ GF_MBEDTLS_VERSION="3.6.7"
 GF_MBEDTLS_TARBALL="mbedtls-$GF_MBEDTLS_VERSION.tar.bz2"
 GF_MBEDTLS_SHA256="a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6"
 
+# busybox / e2fsck (same pinned archives as kern-nexus) carried in the bare
+# initramfs as /bin/busybox (dev shell) and /sbin/fsck.ext2 (persist wipe).
+GF_BUSYBOX_VERSION="1.36.1"
+GF_BUSYBOX_TARBALL="busybox-$GF_BUSYBOX_VERSION.tar.bz2"
+GF_BUSYBOX_SHA256="b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
+GF_E2FSPROGS_VERSION="1.47.2"
+GF_E2FSPROGS_TARBALL="e2fsprogs-$GF_E2FSPROGS_VERSION.tar.xz"
+GF_E2FSPROGS_SHA256="08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c"
+
 GOLDFISH_NEXUS_LVGL_DIR="${GOLDFISH_NEXUS_LVGL_DIR:-$GOLDFISH_NEXUS_DEPS/lvgl-$GF_LVGL_VERSION}"
 GOLDFISH_NEXUS_LIBWALLY_DIR="${GOLDFISH_NEXUS_LIBWALLY_DIR:-$GOLDFISH_NEXUS_DEPS/libwally-core}"
 GOLDFISH_NEXUS_MBEDTLS_HOST="${GOLDFISH_NEXUS_MBEDTLS_HOST:-$GOLDFISH_NEXUS_DEPS/mbedtls-host}"
@@ -82,6 +91,8 @@ export ROOT GOLDFISH_NEXUS_TMP GOLDFISH_NEXUS_ARTIFACTS \
     GF_LIBWALLY_COMMIT GF_LIBWALLY_TARBALL GF_LIBWALLY_SHA256 \
     GF_SECP_COMMIT GF_SECP_TARBALL GF_SECP_SHA256 \
     GF_MBEDTLS_VERSION GF_MBEDTLS_TARBALL GF_MBEDTLS_SHA256 \
+    GF_BUSYBOX_VERSION GF_BUSYBOX_TARBALL GF_BUSYBOX_SHA256 \
+    GF_E2FSPROGS_VERSION GF_E2FSPROGS_TARBALL GF_E2FSPROGS_SHA256 \
     GOLDFISH_NEXUS_LVGL_DIR GOLDFISH_NEXUS_LIBWALLY_DIR \
     GOLDFISH_NEXUS_MBEDTLS_HOST GOLDFISH_NEXUS_MBEDTLS_ARM \
     GOLDFISH_NEXUS_GENERATED_INCLUDE GOLDFISH_NEXUS_PIO_VENV \
@@ -133,4 +144,55 @@ gf_upstream_ensure_bare() {
 gf_upstream_fetch() {
     gf_upstream_ensure_bare
     git -C "$GF_UPSTREAM_BARE" fetch --quiet --prune origin
+}
+
+# Kernel selection (shared by build-kernel.sh, build-image.sh).  Kernels are
+# named by version (3.4|6.16|7.3) or branch name; the single source tree is
+# the shared checkout at ../linux (override: KERNEL_TREE), read from the
+# kern-nexus setup.  The tree must be at the selected branch tip with no
+# tracked modifications (KERNEL_ALLOW_DIRTY=1 overrides).
+gf_kernel_kind_normalize() {
+    case "${1:-}" in
+        3.4|airgap-cam-wipe)
+            KERNEL_KIND="3.4"; KERNEL_BRANCH="airgap-cam-wipe" ;;
+        6.16|qcom-msm8974-6.16.y-wipe)
+            KERNEL_KIND="6.16"; KERNEL_BRANCH="qcom-msm8974-6.16.y-wipe" ;;
+        7.3|qcom-msm8974-7.3.y-wipe)
+            KERNEL_KIND="7.3"; KERNEL_BRANCH="qcom-msm8974-7.3.y-wipe" ;;
+        *)
+            echo "kernel: unknown kernel '${1:-}' (want 3.4, 6.16 or 7.3, or their branch names)" >&2
+            return 2 ;;
+    esac
+}
+
+gf_kernel_resolve_tree() {
+    local kind="${1:-}"
+    gf_kernel_kind_normalize "$kind" || return 2
+    local root="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+    KERNEL_TREE="${KERNEL_TREE:-$root/../linux}"
+    [ -f "$KERNEL_TREE/Makefile" ] || {
+        echo "kernel: no kernel tree at $KERNEL_TREE (set KERNEL_TREE to the shared ../linux checkout)" >&2
+        return 1; }
+    KERNEL_TREE="$(realpath -m -- "$KERNEL_TREE")"
+    local top expected actual
+    top="$(git -C "$KERNEL_TREE" rev-parse --show-toplevel 2>/dev/null)" || {
+        echo "kernel: $KERNEL_TREE is not a git worktree" >&2; return 1; }
+    KERNEL_TREE="$(realpath -m -- "$top")"
+    expected="$(git -C "$KERNEL_TREE" rev-parse --verify "refs/heads/$KERNEL_BRANCH^{commit}" 2>/dev/null)" || {
+        echo "kernel: branch $KERNEL_BRANCH not found in $KERNEL_TREE" >&2; return 1; }
+    actual="$(git -C "$KERNEL_TREE" rev-parse HEAD^{commit})"
+    if [ "$actual" != "$expected" ]; then
+        echo "kernel: $KERNEL_TREE is not at $KERNEL_BRANCH tip" >&2
+        echo "  wanted $KERNEL_BRANCH ($expected)" >&2
+        echo "  found  HEAD ($actual)" >&2
+        echo "  fix: git -C $KERNEL_TREE switch $KERNEL_BRANCH" >&2
+        return 1
+    fi
+    if [ "${KERNEL_ALLOW_DIRTY:-0}" != "1" ] &&
+       [ -n "$(git -C "$KERNEL_TREE" status --porcelain --untracked-files=no)" ]; then
+        echo "kernel: $KERNEL_TREE has tracked modifications; commit/stash or set KERNEL_ALLOW_DIRTY=1" >&2
+        git -C "$KERNEL_TREE" status --short
+        return 1
+    fi
+    export KERNEL_TREE KERNEL_KIND KERNEL_BRANCH
 }

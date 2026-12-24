@@ -11,18 +11,23 @@ Planning, decisions and the fresh-session port prompt live in
 [`docs/task0-report.md`](docs/task0-report.md); upstream snapshot and local
 deviations in [`docs/provenance.md`](docs/provenance.md).
 
-## Current state — Task 0 complete
+## Current state — Phase 1 complete (Phase 2 UI adaptation next)
 
-The project tree is populated enough to build and exercise its own desktop
-simulator headlessly:
+The project builds and runs both the desktop simulator and a bootable Nexus 5
+dev image; see `docs/phase1-report.md` for verification and remaining gaps:
 
 - `firmware/` — Goldfish application, sim, tests and e2e populated from
   upstream commit `ea64363` (MIT, copied to `LICENSE`).
 - `scripts/` — target-root helpers, pinned dependency fetcher, PlatformIO
-  wrappers for the sim, unit tests and e2e tests.
+  wrappers for the sim/tests/e2e, and the Nexus kernel/goldfish/image
+  builders (`build-kernel.sh`, `build-goldfish.sh`, `build-image.sh`).
+- `components/` — Nexus 5 platform subset borrowed from kern-nexus (BSP,
+  bare PID1/supervisor shell, camera/camd, SeedKeeper/NFC C stack) and the
+  `goldfish` target entry/platform/CMake files.
 - `artifacts/downloads/` — persistent SHA-256-pinned source archives
-  (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`) and the
-  full upstream bare mirror `goldfish.git` (ignored by git).
+  (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`, mbedTLS
+  3.6.7, busybox 1.36.1, e2fsprogs 1.47.2) and the full upstream bare mirror
+  `goldfish.git` (ignored by git).
 - Upstream updates use standard `git subtree`: `firmware/` carries the
   upstream `firmware/` history (imported with `git subtree split
   --prefix=firmware` + `git subtree add`); run `bash scripts/sync-upstream.sh
@@ -31,19 +36,29 @@ simulator headlessly:
   `bash scripts/goldfish-worktree.sh [ref]` spawns a temporary full-upstream
   worktree under `/tmp` on demand; `--remove DIR` removes it.
 
-No Nexus device binary exists yet: Task 0 deliberately keeps PlatformIO for
-the host simulator/tests while the Nexus target will be a CMake target in
-Phase 1 (see `docs/bootstrap.md` §4.8).
+The Nexus 5 target is a static ARM CMake build (`components/goldfish/`) with
+in-process camd, full-res camera frames for quirc, AE/AF trigger, real
+SeedKeeper/NFC (BCM2079x), unified sighash 0x21 support and the §4.9 UI
+revisions (hamburger menu on Home/Wallet, PowerOff page + short/long power
+button, SeedKeeper hub/load/new/save, New/Load Seed menu, Back up save row).
+Phase 1 fast path renders the 240×320 logical UI at uniform 4.5× fit-width
+(1080×1440 centered) with custom touch mapping; native 1080×1920 UI
+adaptation is Phase 2.  Device verification and per-screen gaps are in
+`docs/phase1-report.md`.
 
 ## Quick start
 
 ```sh
 bash scripts/build-deps.sh          # verify/fetch pinned archives into the checkout
 bash scripts/build-sim.sh           # build simulator -> /tmp/goldfish-nexus/artifacts/build/pio/sim/program
-bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (195 PPMs)
-bash scripts/run-tests.sh           # 170 host unit tests (pio test -e test)
+bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (217 PPMs)
+bash scripts/run-tests.sh           # 180 host unit tests (SeedKeeper C + pio test -e test)
 PYTHON=$(bash scripts/setup-e2e.sh) \
-  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 110 e2e tests against the project sim
+  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 119 e2e tests against the project sim
+
+# Nexus 5 (shared ../linux kernel tree; dev image via fastboot boot, never flash boot)
+bash scripts/build-image.sh --dev --kernel 7.3
+fastboot boot artifacts/goldfish-nexus-bare-7.3-dev.img
 ```
 
 `DISPLAY=:51 bash scripts/run-sim.sh` opens the interactive 240×320 X11

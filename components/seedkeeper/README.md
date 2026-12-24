@@ -91,3 +91,9 @@ in plaintext mode, and the pages refuse plaintext cards outright
 before any PIN is sent. `SEEDKEEPER_SECURE_CHANNEL` defaults on; the
 plaintext builders remain only for SELECT/status handling and the
 SC=0 host mock tests.
+
+## goldfish-nexus port
+Copied from kern-nexus `0da2c36` (see `docs/provenance.md`); secure channel
+is enabled in simulator and Nexus builds.  The C tests use
+`GOLDFISH_NEXUS_TMP`/`GOLDFISH_NEXUS_DEPS` roots; headers are `extern "C"`
+for the Goldfish C++ UI.  Card PIN is 4..16 printable characters.

@@ -33,3 +33,9 @@ Backend contract notes:
   and callers fall back to a full prepare+wait.
 * `cancel` must make a blocking bring-up/wait/transceive stop at its
   next step; the request is sticky until `reset_cancel`.
+
+## goldfish-nexus port
+Copied from kern-nexus `0da2c36`; see `docs/provenance.md`.  Simulator builds
+use `KERN_NFC_BACKEND_MOCK` by default (`nfc_mock.c`) with optional live PC/SC
+when `GOLDFISH_NFC_PCSC=1`; the Nexus 5 device build uses
+`KERN_NFC_BACKEND_BCM2079X=1` over `/dev/bcm2079x`.

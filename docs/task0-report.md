@@ -1,5 +1,12 @@
 # Task 0 report — sim-first project bootstrap
 
+> **Status 2026-12-23 (Phase 1 complete):** gaps 1–4 and 11 below (power-off
+> flow, NFC/SeedKeeper UI+real stack, unified sighash, physical input model,
+> revised UI entries) are implemented and device-verified; see
+> `docs/phase1-report.md` and `docs/provenance.md`.  Gaps 5–10 remain
+> reproducibility/Phase 2+ items as tracked in the Phase 1 report.
+
+
 Date: 2026-12-23.  Scope: populate `goldfish-nexus` enough to build and
 exercise its own simulator before any Nexus/device work.
 
