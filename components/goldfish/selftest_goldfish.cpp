@@ -16,7 +16,7 @@
 #include "qrscan.h"
 #include "seedkeeper_card.h"
 #include "unified_sighash.h"
-#include "../../firmware/test/fixtures/unified_sighash_vectors.h"
+#include "../../goldfish/firmware/test/fixtures/unified_sighash_vectors.h"
 
 static int hexval(char c) {
   if (c >= '0' && c <= '9') return c - '0';

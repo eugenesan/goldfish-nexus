@@ -10,6 +10,6 @@ if [ ! -x "$VENV/bin/python" ]; then
     echo "setup-e2e: creating $VENV" >&2
     python3 -m venv "$VENV"
     "$VENV/bin/python" -m pip install --quiet --upgrade pip
-    "$VENV/bin/python" -m pip install --quiet -r "$ROOT/firmware/e2e/requirements.txt"
+    "$VENV/bin/python" -m pip install --quiet -r "$ROOT/goldfish/firmware/e2e/requirements.txt"
 fi
 echo "$VENV/bin/python"

@@ -35,7 +35,7 @@ if [ ! -x "$BIN" ]; then
     bash "$ROOT/scripts/build-sim.sh"
 fi
 
-cd "$ROOT/firmware"
+cd "$ROOT/goldfish/firmware"
 case "$MODE" in
     shots)
         mkdir -p "$SHOTS_DIR"

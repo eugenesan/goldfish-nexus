@@ -40,9 +40,8 @@ GOLDFISH_NEXUS_DOWNLOADS="$(realpath -m -- "$GOLDFISH_NEXUS_DOWNLOADS")"
 # Full upstream Goldfish reference lives as a bare mirror in the persistent
 # downloads cache (never as a working clone in the checkout); temporary
 # worktrees are spawned on demand under /tmp.
-GF_UPSTREAM_URL="${GF_UPSTREAM_URL:-https://github.com/getAlby/goldfish.git}"
-GF_UPSTREAM_BARE="${GF_UPSTREAM_BARE:-$GOLDFISH_NEXUS_DOWNLOADS/goldfish.git}"
-GF_UPSTREAM_BARE="$(realpath -m -- "$GF_UPSTREAM_BARE")"
+# Upstream Goldfish is the goldfish/ submodule (fork of getAlby/goldfish);
+# see scripts/setup-upstream.sh.  No bare mirror is kept any more.
 
 # Pinned dependency versions / hashes.  LVGL's hash matches the upstream
 # firmware/toolchain.sha256 entry; libwally-core is the f7b0a15 commit
@@ -86,7 +85,7 @@ GOLDFISH_NEXUS_PIO_LIBDEPS="${GOLDFISH_NEXUS_PIO_LIBDEPS:-$GOLDFISH_NEXUS_DEPS/p
 
 export ROOT GOLDFISH_NEXUS_TMP GOLDFISH_NEXUS_ARTIFACTS \
     GOLDFISH_NEXUS_BUILD GOLDFISH_NEXUS_DEPS GOLDFISH_NEXUS_TESTS \
-    GOLDFISH_NEXUS_DOWNLOADS GF_UPSTREAM_URL GF_UPSTREAM_BARE \
+    GOLDFISH_NEXUS_DOWNLOADS \
     GF_LVGL_VERSION GF_LVGL_COMMIT GF_LVGL_TARBALL GF_LVGL_SHA256 \
     GF_LIBWALLY_COMMIT GF_LIBWALLY_TARBALL GF_LIBWALLY_SHA256 \
     GF_SECP_COMMIT GF_SECP_TARBALL GF_SECP_SHA256 \
@@ -99,7 +98,7 @@ export ROOT GOLDFISH_NEXUS_TMP GOLDFISH_NEXUS_ARTIFACTS \
     GOLDFISH_NEXUS_PIO_BUILD GOLDFISH_NEXUS_PIO_LIBDEPS
 
 # Build wrappers inherit this default mkdir behavior; non-build callers
-# (sync-upstream, Git maintenance, tests) can set GOLDFISH_NEXUS_ENV_NO_MKDIR=1
+# (setup-upstream, Git maintenance, tests) can set GOLDFISH_NEXUS_ENV_NO_MKDIR=1
 # to source only the path/version definitions without creating directories.
 if [ "${GOLDFISH_NEXUS_ENV_NO_MKDIR:-0}" != "1" ]; then
     mkdir -p "$GOLDFISH_NEXUS_BUILD" "$GOLDFISH_NEXUS_DEPS" "$GOLDFISH_NEXUS_TESTS" \
@@ -134,32 +133,6 @@ gf_clean_generated_roots() {
     done
     mkdir -p "$GOLDFISH_NEXUS_BUILD" "$GOLDFISH_NEXUS_DEPS" "$GOLDFISH_NEXUS_TESTS" \
         "$GOLDFISH_NEXUS_GENERATED_INCLUDE"
-}
-
-# Ensure the full upstream bare mirror exists (clone on first use).
-gf_upstream_ensure_bare() {
-    if [ ! -d "$GF_UPSTREAM_BARE" ]; then
-        echo "upstream: cloning bare mirror $GF_UPSTREAM_URL -> $GF_UPSTREAM_BARE" >&2
-        mkdir -p "$(dirname "$GF_UPSTREAM_BARE")"
-        if ! git clone --quiet --mirror "$GF_UPSTREAM_URL" "$GF_UPSTREAM_BARE"; then
-            echo "upstream: clone failed: $GF_UPSTREAM_URL -> $GF_UPSTREAM_BARE" >&2
-            return 1
-        fi
-    elif ! git --git-dir="$GF_UPSTREAM_BARE" rev-parse --git-dir >/dev/null 2>&1; then
-        echo "upstream: $GF_UPSTREAM_BARE exists but is not a Git repository" >&2
-        return 1
-    fi
-}
-
-# Refresh the bare mirror from upstream origin.  Mirror semantics are
-# intentional: the bare clone fetches +refs/*:refs/* with pruning, so
-# project-owned split commits never live here (see scripts/sync-upstream.sh).
-gf_upstream_fetch() {
-    gf_upstream_ensure_bare || return 1
-    if ! git -C "$GF_UPSTREAM_BARE" fetch --quiet --prune origin; then
-        echo "upstream: fetch --prune origin failed in $GF_UPSTREAM_BARE" >&2
-        return 1
-    fi
 }
 
 # Kernel selection (shared by build-kernel.sh, build-image.sh).  goldfish-nexus

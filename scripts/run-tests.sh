@@ -6,6 +6,7 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
+[ -f "$ROOT/goldfish/firmware/platformio.ini" ] || { echo "goldfish submodule not initialized; run scripts/setup-upstream.sh" >&2; exit 1; }
 
 if [ ! -e "$GOLDFISH_NEXUS_LVGL_DIR/lvgl.h" ] || \
    [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ] || \
@@ -37,4 +38,4 @@ export PLATFORMIO_BUILD_DIR="$GOLDFISH_NEXUS_PIO_BUILD"
 export PLATFORMIO_LIBDEPS_DIR="$GOLDFISH_NEXUS_PIO_LIBDEPS"
 export GOLDFISH_NEXUS_VERSION_HEADER="$GOLDFISH_NEXUS_GENERATED_INCLUDE/version.h"
 
-"$PIO" test -d "$ROOT/firmware" -e test "$@"
+"$PIO" test -d "$ROOT/goldfish/firmware" -e test "$@"

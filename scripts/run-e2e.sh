@@ -4,7 +4,7 @@
 #   bash scripts/run-e2e.sh [pytest args...]
 #
 # Uses PYTHON (default: python3); install firmware/e2e/requirements.txt in
-# that interpreter first (or use scripts/setup-e2e.sh).
+# that interpreter first (or use scripts/setup-e2e.sh); submodule: scripts/setup-upstream.sh.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -16,4 +16,4 @@ if [ ! -x "$BIN" ]; then
 fi
 export GOLDFISH_NEXUS_SIM_BINARY="$BIN"
 PY="${PYTHON:-python3}"
-exec "$PY" -m pytest "$ROOT/firmware/e2e" "$@"
+exec "$PY" -m pytest "$ROOT/goldfish/firmware/e2e" "$@"
