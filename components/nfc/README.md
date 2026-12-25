@@ -15,9 +15,11 @@ discover/activate/ISO-DEP APDU exchange — lives in `nfc_nci.c`.
 
 Backends:
 
-* `nfc_pcsc.c` — host PC/SC backend (simulator only, never in ESP-IDF
-  builds): lets the simulator run the pages against a real card in any
-  CCID reader via pcscd. Enable with `-DKERN_SIM_PCSC=ON`.
+* `nfc_pcsc.c` — host PC/SC backend (simulator only): lets the
+  simulator run the pages against a real card in any CCID reader via
+  pcscd. In goldfish-nexus sim builds, link it with
+  `scripts/build-sim.sh --pcsc` (`GOLDFISH_NEXUS_PCSC=1`) and select
+  it at runtime with `GOLDFISH_NFC_PCSC=1`.
 * No backend (`KERN_NFC_BACKEND_NONE`) — dispatcher only; card
   operations fail cleanly so the pages stay usable for identification
   of the failure.
@@ -35,7 +37,9 @@ Backend contract notes:
   next step; the request is sticky until `reset_cancel`.
 
 ## goldfish-nexus port
-Copied from kern-nexus `0da2c36`; see `docs/provenance.md`.  Simulator builds
-use `KERN_NFC_BACKEND_MOCK` by default (`nfc_mock.c`) with optional live PC/SC
-when `GOLDFISH_NFC_PCSC=1`; the Nexus 5 device build uses
-`KERN_NFC_BACKEND_BCM2079X=1` over `/dev/bcm2079x`.
+Copied from kern-nexus `0da2c36`; see `docs/design.md`.  Simulator builds
+use `KERN_NFC_BACKEND_MOCK` by default (`nfc_mock.c`, in-memory virtual
+card, PIN `123456`) with optional live PC/SC (build with
+`scripts/build-sim.sh --pcsc`, then `GOLDFISH_NFC_PCSC=1` at runtime);
+the Nexus 5 device build uses `KERN_NFC_BACKEND_BCM2079X=1` over
+`/dev/bcm2079x`.

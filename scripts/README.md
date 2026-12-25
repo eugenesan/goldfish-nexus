@@ -5,7 +5,7 @@
 | `env.sh` | Shared target roots (`GOLDFISH_NEXUS_TMP`, `artifacts/{build,deps,tests}`), pinned dependency versions/SHA-256, `gf_clean_target`/`gf_clean_generated_roots`, checkout `artifacts/downloads/` location, shared-kernel selection helper (`gf_kernel_resolve_tree`; default `../linux` at `qcom-msm8974-7.3.y-wipe`). Source this first in shell sessions; non-build callers may set `GOLDFISH_NEXUS_ENV_NO_MKDIR=1` to skip creating the target roots. |
 | `build-deps.sh` | Verify/fetch pinned archives (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`, mbedTLS 3.6.7) into `artifacts/downloads/` and extract/build under `artifacts/deps/`. `--only lvgl|libwally|mbedtls|host|arm`, `--clean` (never deletes downloads). |
 | `setup-pio.sh` | Create the hash-pinned PlatformIO venv from `scripts/setup-pio.requirements` under `artifacts/deps/pio-venv`. Called automatically by wrappers if no `pio` is found. |
-| `build-sim.sh` | Build host simulator into `artifacts/build/pio/sim/program`; fetches deps/create venv as needed. `--clean`. |
+| `build-sim.sh` | Build host simulator into `artifacts/build/pio/sim/program`; fetches deps/create venv as needed. `--clean`; `--pcsc` also links the PC/SC SeedKeeper backend (real CCID reader, select at runtime with `GOLDFISH_NFC_PCSC=1`; default is the in-memory virtual card). |
 | `run-sim.sh` | Run simulator: default X11 window; `--shots [DIR]` deterministic headless screenshots (201 frames, default `artifacts/build/sim-shots`); `--control` headless `SIM_CONTROL=1` stdin driver. |
 | `run-tests.sh` | Run the SeedKeeper C tests plus the PlatformIO host unit suites (16 suites, 182 test cases). |
 | `setup-e2e.sh` | Create e2e pytest venv from `firmware/e2e/requirements.txt`; prints python path. |

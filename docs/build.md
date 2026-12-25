@@ -17,6 +17,14 @@ bash scripts/run-tests.sh         # SeedKeeper C tests + 182 PlatformIO unit tes
 PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e
 ```
 
+The simulator's SeedKeeper card is virtual by default: an in-memory
+mock backend (deterministic card, PIN `123456`) under the real
+SeedKeeper protocol stack, so the menus work with no reader attached.
+For a real card in a USB CCID reader (via pcscd), build with
+`bash scripts/build-sim.sh --pcsc` and run with
+`GOLDFISH_NFC_PCSC=1 bash scripts/run-sim.sh`.  The Nexus build uses
+the phone's BCM2079x NFC directly.
+
 Wrappers source `scripts/env.sh`; set `GOLDFISH_NEXUS_PIO_BIN` to reuse
 an existing PlatformIO.  Non-build callers can set
 `GOLDFISH_NEXUS_ENV_NO_MKDIR=1` when sourcing `env.sh`.

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Build the desktop simulator in artifacts/build/pio/sim/program.
 #
-#   bash scripts/build-sim.sh [--clean] [extra pio run args...]
+#   bash scripts/build-sim.sh [--clean] [--pcsc] [extra pio run args...]
+#
+# --pcsc also links the PC/SC SeedKeeper backend (real CCID reader via
+# pcscd); select it at runtime with GOLDFISH_NFC_PCSC=1.  The default
+# sim build uses the in-memory virtual card (mock backend, PIN 123456).
 #
 # Dependencies are fetched from the pinned downloads cache on first use.
 set -e

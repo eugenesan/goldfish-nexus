@@ -93,7 +93,7 @@ plaintext builders remain only for SELECT/status handling and the
 SC=0 host mock tests.
 
 ## goldfish-nexus port
-Copied from kern-nexus `0da2c36` (see `docs/provenance.md`); secure channel
+Copied from kern-nexus `0da2c36` (see `docs/design.md`); secure channel
 is enabled in simulator and Nexus builds.  The C tests use
 `GOLDFISH_NEXUS_TMP`/`GOLDFISH_NEXUS_DEPS` roots; headers are `extern "C"`
 for the Goldfish C++ UI.  Card PIN is 4..16 printable characters.
