@@ -42,6 +42,7 @@ extern "C" {
 #define SEEDKEEPER_INS_RESET_SECRET 0xA5
 #define SEEDKEEPER_INS_LIST_HEADERS 0xA6
 #define SEEDKEEPER_INS_SEEDKEEPER_STATUS 0xA7
+#define SEEDKEEPER_INS_EXPORT_AUTHENTIKEY 0xAD
 
 #define SEEDKEEPER_TYPE_MASTERSEED 0x10
 #define SEEDKEEPER_TYPE_BIP39_MNEMONIC 0x30
@@ -80,6 +81,7 @@ extern "C" {
 #define SEEDKEEPER_ERR_SIGNATURE (-9)
 #define SEEDKEEPER_ERR_AUTHFP                                                  \
   (-10) /* authentikey fingerprint mismatch (local, PIN not sent) */
+#define SEEDKEEPER_ERR_CANCEL (-11) /* cancelled by caller */
 
 typedef struct {
   uint16_t id;
@@ -177,6 +179,14 @@ int seedkeeper_authentikey_fingerprint(kern_seedkeeper_t *sk, uint8_t out[32]);
  * SEEDKEEPER_OK, SEEDKEEPER_ERR_DOWNGRADE when the card does not
  * require a secure channel, or another SEEDKEEPER_ERR_*. */
 int seedkeeper_sc_identify(kern_seedkeeper_t *sk);
+
+/* Prove the card is still present/live over the established secure
+ * channel: send EXPORT_AUTHENTIKEY (0xAD) wrapped in 0x82 and verify
+ * its encrypted self-signed reply recovers the authentikey pinned at
+ * handshake time.  A recorded 0x81 handshake reply replayed by a fake
+ * card cannot answer this.  Returns 0 on match, SEEDKEEPER_ERR_* on
+ * failure. */
+int seedkeeper_verify_authentikey_live(kern_seedkeeper_t *sk);
 
 /* Select the applet.  refresh() retries a lost first command on the
  * ISO-DEP link, as nfc.py does. */

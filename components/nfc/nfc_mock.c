@@ -387,6 +387,33 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
     return 0;
   }
 
+  if (ins == 0xAD) { /* EXPORT_AUTHENTIKEY: self-signed pubkey, no PIN */
+    uint8_t pub65[65], pub33[33], msg[34], hash[32], sig[64];
+    if (pub_from_priv(auth_priv, pub65, pub33) != 0) {
+      *sw = 0x9CFF;
+      return 0;
+    }
+    msg[0] = 0;
+    msg[1] = 0x20;
+    memcpy(msg + 2, pub33 + 1, 32);
+    mbedtls_sha256(msg, sizeof(msg), hash, 0);
+    if (sign_compact(auth_priv, hash, sig) != 0) {
+      *sw = 0x9CFF;
+      return 0;
+    }
+    if (cap < 2 + 32 + 2 + 64) {
+      *sw = 0x6A80;
+      return 0;
+    }
+    resp[0] = 0x00;
+    resp[1] = 0x20;
+    memcpy(resp + 2, pub33 + 1, 32);
+    resp[34] = 0x00;
+    resp[35] = 0x40; /* 64-byte compact signature */
+    memcpy(resp + 36, sig, 64);
+    return 2 + 32 + 2 + 64;
+  }
+
   if (!card.pin_valid) {
     *sw = 0x9C06; /* PIN required */
     return 0;

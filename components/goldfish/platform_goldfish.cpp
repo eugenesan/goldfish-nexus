@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/reboot.h>
+#include <linux/memfd.h>
 #include <math.h>
 #include <poll.h>
 #include <pthread.h>
@@ -40,6 +41,24 @@
 #define CAMD_CTL_SOCK "/tmp/goldfish/camd-ctl.sock"
 #define SHM_PATH "/tmp/goldfish/frame"
 #define SHM_MAGIC 0x4b435246u /* "KCRF" */
+/* Frame memory is an anonymous memfd shared with the camd child through
+ * GOLDFISH_FRAME_FD: no file is created on /tmp and the kernel frees the
+ * pages with the last fd.  The path open above remains as fallback. */
+static int g_frame_memfd = -1;
+static int g_frame_memfd_val = -1;
+static int frame_memfd_prepare(void) {
+  if (g_frame_memfd >= 0)
+    return g_frame_memfd;
+  long fd = syscall(SYS_memfd_create, "goldfish-frame", 0);
+  if (fd >= 0) {
+    g_frame_memfd = (int)fd;
+    g_frame_memfd_val = (int)fd;
+    char v[16];
+    snprintf(v, sizeof(v), "%d", (int)fd);
+    setenv("GOLDFISH_FRAME_FD", v, 1);
+  }
+  return g_frame_memfd;
+}
 #define PREV_W 240
 #define PREV_H 180
 #define BAND_W (PREV_W * CAM_ZOOM)
@@ -202,6 +221,7 @@ static int camd_connect(void) {
   kern_camera_cancel_quiesce();
   unlink(CAMD_SOCK);
   unlink(CAMD_CTL_SOCK);
+  (void)frame_memfd_prepare();
   (void)kern_camera_launch();
   for (int i = 0; i < 100; i++) {
     g_camd_fd = unix_connect(CAMD_SOCK);
@@ -539,17 +559,19 @@ static void ae_start(void) {
 static bool cam_shm_attach(void) {
   if (g_shm)
     return true;
-  int fd = open(SHM_PATH, O_RDONLY | O_CLOEXEC);
+  const char *envfd = getenv("GOLDFISH_FRAME_FD");
+  int from_memfd = envfd && *envfd ? atoi(envfd) : -1;
+  int fd = from_memfd >= 0 ? from_memfd : open(SHM_PATH, O_RDONLY | O_CLOEXEC);
   if (fd < 0)
     return false;
   struct stat st;
   if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(struct shm_frame_hdr)) {
-    close(fd);
+    if (from_memfd < 0) close(fd);
     return false;
   }
   size_t size = (size_t)st.st_size;
   void *p = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
-  close(fd);
+  if (from_memfd < 0) close(fd);
   if (p == MAP_FAILED)
     return false;
   struct shm_frame_hdr *h = (struct shm_frame_hdr *)p;

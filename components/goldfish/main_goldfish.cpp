@@ -188,11 +188,31 @@ static int64_t monotonic_ms(void) {
 /* Arm the kernel RAM-wipe dead man's switch.  Called only after the Vol+
  * gate succeeded (bare_init_setup returns only when the gate started the
  * app).  Best-effort: absent on no-wipe kernels. */
+static bool g_wipe_arm_failed;
+bool wipe_arm_failed(void) { return g_wipe_arm_failed; }
+
 static void wipe_arm(void) {
+  /* Release builds must have the wipe code armed; dev kernels
+   * intentionally lack the poweroff-wipe sysfs node (no-wipe dev
+   * kernel), so only release reports failure. */
   FILE *f = fopen("/sys/kernel/wipe/arm", "w");
+  bool ok = false;
   if (f) {
-    fputc('1', f);
-    fclose(f);
+    ok = fputc('1', f) == '1';
+    if (fclose(f) != 0)
+      ok = false;
+  }
+  if (!ok) {
+#ifndef GOLDFISH_BARE_SHELL
+    g_wipe_arm_failed = true;
+#endif
+    int k = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+    if (k >= 0) {
+      const char *m = "<3>goldfish: WARNING: RAM wipe arming failed\n";
+      ssize_t noz = write(k, m, strlen(m));
+      (void)noz;
+      close(k);
+    }
   }
 }
 

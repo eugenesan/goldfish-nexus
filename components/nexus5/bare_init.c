@@ -123,8 +123,97 @@ static int bare_cmdline_int(const char *key, int def);
  * recovery) for dev shell reboots.  Release builds never call this
  * from the app (no app flash writes); the kernel's syscon reboot-mode
  * writes the IMEM reason from the RESTART2 string on warm restarts. */
+static uint32_t bare_crc32(const uint8_t *p, size_t len) {
+  uint32_t crc = 0xffffffffu;
+  while (len--) {
+    crc ^= *p++;
+    for (int i = 0; i < 8; i++)
+      crc = (crc >> 1) ^ (0xedb88320u & (uint32_t)-(int32_t)(crc & 1));
+  }
+  return ~crc;
+}
+
+/* Resolve the misc partition (BCB page) by GPT name, validating both
+ * the primary header and entry-array CRC32; fall back to p15 only if the
+ * table cannot be read.  Hardcoded partition numbers are avoided for
+ * flash writes. */
+static const char *bare_misc_dev(void) {
+  static char path[32] = "/dev/mmcblk0p15";
+  uint8_t hdr[512];
+  int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return path;
+  if (lseek(fd, 512, SEEK_SET) != 512 || read(fd, hdr, sizeof(hdr)) != 512 ||
+      memcmp(hdr, "EFI PART", 8) != 0) {
+    close(fd);
+    return path;
+  }
+  uint32_t hsz, hcrc, num, esz;
+  uint64_t elba;
+  memcpy(&hsz, hdr + 12, 4);
+  memcpy(&hcrc, hdr + 16, 4);
+  memcpy(&elba, hdr + 72, 8);
+  memcpy(&num, hdr + 80, 4);
+  memcpy(&esz, hdr + 84, 4);
+  if (hsz < 92 || hsz > 512 || elba < 2 || !num || num > 1024 ||
+      esz < 128 || esz > 256) {
+    close(fd);
+    return path;
+  }
+  uint8_t tmp[512];
+  memcpy(tmp, hdr, hsz);
+  memset(tmp + 16, 0, 4);
+  if (bare_crc32(tmp, hsz) != hcrc) {
+    close(fd);
+    return path;
+  }
+  for (uint32_t i = 0; i < num; i++) {
+    uint8_t ent[256];
+    if (lseek(fd, (off_t)(elba * 512 + (uint64_t)i * esz), SEEK_SET) < 0 ||
+        read(fd, ent, esz) != (ssize_t)esz)
+      break;
+    int zero = 1;
+    for (int b = 0; b < 16; b++)
+      if (ent[b]) { zero = 0; break; }
+    if (zero)
+      continue;
+    char name[37];
+    size_t ni = 0;
+    for (int u = 0; u < 36; u++) {
+      uint16_t c = ent[56 + 2 * u] | (ent[56 + 2 * u + 1] << 8);
+      if (!c)
+        break;
+      name[ni++] = c < 128 ? (char)c : '?';
+    }
+    name[ni] = '\0';
+    if (strcmp(name, "misc") == 0) {
+      /* Read the entry-array CRC over the whole table before trusting it. */
+      uint64_t total = (uint64_t)num * esz;
+      if (total <= 32 * 1024) {
+        static uint8_t table[32 * 1024];
+        if (lseek(fd, (off_t)(elba * 512), SEEK_SET) < 0 ||
+            read(fd, table, (size_t)total) != (ssize_t)total) {
+          close(fd);
+          return path;
+        }
+        uint32_t ecrc;
+        memcpy(&ecrc, hdr + 88, 4);
+        if (bare_crc32(table, (size_t)total) != ecrc) {
+          close(fd);
+          return path;
+        }
+      }
+      snprintf(path, sizeof(path), "/dev/mmcblk0p%u", (unsigned)(i + 1));
+      close(fd);
+      return path;
+    }
+  }
+  close(fd);
+  return path;
+}
+
 static void bare_bcb_set_command(const char *cmd) {
-  int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
+  int fd = open(bare_misc_dev(), O_RDWR | O_CLOEXEC);
   if (fd < 0) {
     bare_log("bcb: cannot open misc partition: %s (continuing)", strerror(errno));
     return;
@@ -145,7 +234,7 @@ static void bare_bcb_set_command(const char *cmd) {
 }
 
 static void bare_clear_bcb(void) {
-  int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
+  int fd = open(bare_misc_dev(), O_RDWR | O_CLOEXEC);
   if (fd < 0) {
     bare_log("bcb: cannot open misc partition: %s (continuing)", strerror(errno));
     return;

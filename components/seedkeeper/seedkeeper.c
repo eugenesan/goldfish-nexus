@@ -116,6 +116,8 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
 
   if (!sk || !sk->transport.transmit || !apdu)
     return SEEDKEEPER_ERR_ARGUMENT;
+  if (sk->transport.cancelled && sk->transport.cancelled(sk->ctx))
+    return SEEDKEEPER_ERR_CANCEL;
   if (apdu_len > 255 + 5)
     return SEEDKEEPER_ERR_LENGTH;
   if (!resp) {
@@ -467,8 +469,8 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
   sk->sc_counter = 1;
   sk->sc_resp_counter = 0;
   sk->secure_ready = 1;
-  memset(shared, 0, sizeof(shared));
-  memset(key_material, 0, sizeof(key_material));
+  sk_scrub(shared, sizeof(shared));
+  sk_scrub(key_material, sizeof(key_material));
   return 0;
 }
 
@@ -602,17 +604,23 @@ static int sk_sc_unwrap(kern_seedkeeper_t *sk, const uint8_t *data,
     return -1;
   pad = plain[size - 1];
   sk_trace("pad", (int)pad);
-  if (!pad || pad > 16 || pad > size)
+  if (!pad || pad > 16 || pad > size) {
+    sk_scrub(plain, sizeof(plain));
     return -1;
+  }
   for (size_t i = 0; i < pad; i++)
-    if (plain[size - 1 - i] != pad)
+    if (plain[size - 1 - i] != pad) {
+      sk_scrub(plain, sizeof(plain));
       return -1;
+    }
   size -= pad;
-  if (size > *out_len)
+  if (size > *out_len) {
+    sk_scrub(plain, sizeof(plain));
     return -1;
+  }
   memcpy(out, plain, size);
   *out_len = size;
-  memset(plain, 0, sizeof(plain));
+  sk_scrub(plain, sizeof(plain));
   return 0;
 }
 #endif /* SEEDKEEPER_SECURE_CHANNEL */
@@ -635,6 +643,8 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
        ins == SEEDKEEPER_INS_GENERATE_RANDOM_SECRET ||
        ins == SEEDKEEPER_INS_RESET_SECRET))
     return SEEDKEEPER_ERR_DOWNGRADE;
+  if (sk->transport.cancelled && sk->transport.cancelled(sk->ctx))
+    return SEEDKEEPER_ERR_CANCEL;
   if (data_len > 255)
     return SEEDKEEPER_ERR_LENGTH;
   apdu[0] = SEEDKEEPER_CLA;
@@ -703,6 +713,9 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
     }
     if (sk_sc_unwrap(sk, reply, reply_len, plain, &plain_len) != 0) {
       sk_trace("unwrap fail", 0);
+      sk_scrub(plain, sizeof(plain));
+      sk_scrub(wrapped, sizeof(wrapped));
+      sk_scrub(reply, sizeof(reply));
       return SEEDKEEPER_ERR_IO;
     }
     if (resp && resp_len) {
@@ -738,6 +751,77 @@ static int seedkeeper_command_ok(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
   if (sw != SEEDKEEPER_SW_OK)
     return SEEDKEEPER_ERR_STATUS;
   return SEEDKEEPER_OK;
+}
+
+/* Verify the card is live over the established secure channel: 0xAD
+ * is wrapped in 0x82, so only a card that actually completed ECDH with
+ * this phone's fresh ephemeral key can produce a decryptable reply, and
+ * its self-signature must recover the authentikey established at 0x81. */
+int seedkeeper_verify_authentikey_live(kern_seedkeeper_t *sk) {
+  uint8_t resp[128];
+  size_t resp_len = sizeof(resp);
+  uint16_t sw = 0;
+  int rc;
+
+  if (!sk || !sk->authentikey_ready)
+    return SEEDKEEPER_ERR_ARGUMENT;
+  rc = seedkeeper_command(sk, SEEDKEEPER_INS_EXPORT_AUTHENTIKEY, 0, 0, NULL, 0,
+                          resp, &resp_len, &sw);
+  if (rc != SEEDKEEPER_OK)
+    return rc;
+  if (sw != SEEDKEEPER_SW_OK) {
+    sk->last_sw = sw;
+    sk_scrub(resp, sizeof(resp));
+    return SEEDKEEPER_ERR_STATUS;
+  }
+  rc = -1;
+  if (resp_len >= 4) {
+    size_t x_len = ((size_t)resp[0] << 8) | resp[1];
+    if (x_len == 32 && resp_len >= 2 + x_len + 2) {
+      const uint8_t *x = resp + 2;
+      size_t sig_len = ((size_t)resp[2 + x_len] << 8) | resp[3 + x_len];
+      const uint8_t *der = resp + 4 + x_len;
+      if (sig_len && resp_len >= 4 + x_len + sig_len) {
+        uint8_t msg[34];
+        uint8_t hash[32];
+        uint8_t compact[64];
+        msg[0] = 0;
+        msg[1] = 0x20;
+        memcpy(msg + 2, x, 32);
+        mbedtls_sha256(msg, sizeof(msg), hash, 0);
+        int have_compact = 0;
+        if (sig_len == 64) {
+          memcpy(compact, der, 64);
+          have_compact = 1;
+        } else if (wally_ec_sig_from_der(der, sig_len, compact,
+                                         sizeof(compact)) == WALLY_OK) {
+          have_compact = 1;
+        }
+        if (have_compact) {
+          for (int recid = 0; recid < 4; recid++) {
+            uint8_t recsig[65];
+            uint8_t pub33[33];
+            recsig[0] = (uint8_t)(27 + recid);
+            memcpy(recsig + 1, compact, sizeof(compact));
+            if (wally_ec_sig_to_public_key(hash, sizeof(hash), recsig,
+                                           sizeof(recsig), pub33,
+                                           sizeof(pub33)) != WALLY_OK)
+              continue;
+            if (memcmp(pub33 + 1, x, 32) == 0 &&
+                memcmp(pub33, sk->authentikey, sizeof(pub33)) == 0) {
+              rc = 0;
+              break;
+            }
+          }
+        }
+        sk_scrub(hash, sizeof(hash));
+        sk_scrub(compact, sizeof(compact));
+        sk_scrub(msg, sizeof(msg));
+      }
+    }
+  }
+  sk_scrub(resp, sizeof(resp));
+  return rc == 0 ? SEEDKEEPER_OK : SEEDKEEPER_ERR_FINGERPRINT;
 }
 
 /* --- small helpers ------------------------------------------------------ */
@@ -1097,8 +1181,11 @@ int seedkeeper_import_secret(
   len = sizeof(resp);
   rc = seedkeeper_command_ok(sk, SEEDKEEPER_INS_IMPORT_SECRET, 0x01, 0x01,
                              payload, payload_len, resp, &len);
-  if (rc != SEEDKEEPER_OK)
+  if (rc != SEEDKEEPER_OK) {
+    sk_scrub(payload, sizeof(payload));
+    sk_scrub(data, sizeof(data));
     return rc;
+  }
 
   remaining = secret_len;
   while (remaining > SEEDKEEPER_CHUNK_SIZE) {
@@ -1107,8 +1194,12 @@ int seedkeeper_import_secret(
     memcpy(data + 2, secret + offset, SEEDKEEPER_CHUNK_SIZE);
     rc = seedkeeper_command_ok(sk, SEEDKEEPER_INS_IMPORT_SECRET, 0x01, 0x02,
                                data, 2 + SEEDKEEPER_CHUNK_SIZE, NULL, NULL);
-    if (rc != SEEDKEEPER_OK)
+    sk_scrub(data, sizeof(data));
+    if (rc != SEEDKEEPER_OK) {
+      sk_scrub(payload, sizeof(payload));
+      sk_scrub(digest, sizeof(digest));
       return rc;
+    }
     offset += SEEDKEEPER_CHUNK_SIZE;
     remaining -= SEEDKEEPER_CHUNK_SIZE;
   }
@@ -1119,20 +1210,36 @@ int seedkeeper_import_secret(
   len = sizeof(resp);
   rc = seedkeeper_command_ok(sk, SEEDKEEPER_INS_IMPORT_SECRET, 0x01, 0x03, data,
                              2 + remaining, resp, &len);
-  if (rc != SEEDKEEPER_OK)
+  sk_scrub(data, sizeof(data));
+  sk_scrub(payload, sizeof(payload));
+  if (rc != SEEDKEEPER_OK) {
+    sk_scrub(resp, sizeof(resp));
     return rc;
-  if (len < 6)
+  }
+  if (len < 6) {
+    sk_scrub(resp, sizeof(resp));
     return SEEDKEEPER_ERR_PARSE;
+  }
 
   if (id_out)
     *id_out = (uint16_t)(((uint16_t)resp[0] << 8) | resp[1]);
 
-  if (seedkeeper_sha256(secret, secret_len, digest) != 0)
+  if (seedkeeper_sha256(secret, secret_len, digest) != 0) {
+    sk_scrub(digest, sizeof(digest));
+    sk_scrub(resp, sizeof(resp));
+    sk_scrub(payload, sizeof(payload));
     return SEEDKEEPER_ERR_FINGERPRINT;
+  }
+  sk_scrub(payload, sizeof(payload));
   if (fingerprint_out)
     memcpy(fingerprint_out, digest, SEEDKEEPER_FINGERPRINT_SIZE);
-  if (memcmp(resp + 2, digest, SEEDKEEPER_FINGERPRINT_SIZE) != 0)
+  if (memcmp(resp + 2, digest, SEEDKEEPER_FINGERPRINT_SIZE) != 0) {
+    sk_scrub(digest, sizeof(digest));
+    sk_scrub(resp, sizeof(resp));
     return SEEDKEEPER_ERR_FINGERPRINT;
+  }
+  sk_scrub(digest, sizeof(digest));
+  sk_scrub(resp, sizeof(resp));
   return SEEDKEEPER_OK;
 }
 
@@ -1196,29 +1303,46 @@ int seedkeeper_export_secret(kern_seedkeeper_t *sk, uint16_t id, uint8_t *out,
   len = sizeof(data);
   rc = seedkeeper_command_ok(sk, SEEDKEEPER_INS_EXPORT_SECRET, 0x01, 0x01,
                              id_data, sizeof(id_data), data, &len);
-  if (rc != SEEDKEEPER_OK)
+  if (rc != SEEDKEEPER_OK) {
+    sk_scrub(data, sizeof(data));
     return rc;
+  }
   rc = seedkeeper_parse_header(data, len, &header);
-  if (rc != SEEDKEEPER_OK)
+  if (rc != SEEDKEEPER_OK) {
+    sk_scrub(data, sizeof(data));
     return rc;
+  }
   /* retained for the authentikey signature check below */
   header_len = len;
   memcpy(header_raw, data, header_len);
+  sk_scrub(data, sizeof(data));
 
   for (;;) {
     size_t chunk_len;
     len = sizeof(data);
     rc = seedkeeper_command_ok(sk, SEEDKEEPER_INS_EXPORT_SECRET, 0x01, 0x02,
                                id_data, sizeof(id_data), data, &len);
-    if (rc != SEEDKEEPER_OK)
+    if (rc != SEEDKEEPER_OK) {
+      sk_scrub(data, sizeof(data));
+      sk_scrub(header_raw, sizeof(header_raw));
       return rc;
-    if (len < 2)
+    }
+    if (len < 2) {
+      sk_scrub(data, sizeof(data));
+      sk_scrub(header_raw, sizeof(header_raw));
       return SEEDKEEPER_ERR_PARSE;
+    }
     chunk_len = ((size_t)data[0] << 8) | data[1];
-    if (chunk_len > len - 2)
+    if (chunk_len > len - 2) {
+      sk_scrub(data, sizeof(data));
+      sk_scrub(header_raw, sizeof(header_raw));
       return SEEDKEEPER_ERR_PARSE;
-    if (written + chunk_len > cap)
+    }
+    if (written + chunk_len > cap) {
+      sk_scrub(data, sizeof(data));
+      sk_scrub(header_raw, sizeof(header_raw));
       return SEEDKEEPER_ERR_SPACE;
+    }
     memcpy(dst + written, data + 2, chunk_len);
     written += chunk_len;
     /* The applet appends its ECDSA signature (authentikey) to the last
@@ -1230,14 +1354,23 @@ int seedkeeper_export_secret(kern_seedkeeper_t *sk, uint16_t id, uint8_t *out,
       if (sk->authentikey_ready) {
         size_t soff = 2 + chunk_len;
         size_t sign_len;
-        if (len < soff + 2)
+        if (len < soff + 2) {
+          sk_scrub(data, sizeof(data));
+          sk_scrub(header_raw, sizeof(header_raw));
           return SEEDKEEPER_ERR_PARSE;
+        }
         sign_len = ((size_t)data[soff] << 8) | data[soff + 1];
-        if (!sign_len || len < soff + 2 + sign_len)
+        if (!sign_len || len < soff + 2 + sign_len) {
+          sk_scrub(data, sizeof(data));
+          sk_scrub(header_raw, sizeof(header_raw));
           return SEEDKEEPER_ERR_PARSE;
+        }
         if (sk_verify_export_sig(sk, header_raw, header_len, dst, written,
-                                 data + soff + 2, sign_len) != 0)
+                                 data + soff + 2, sign_len) != 0) {
+          sk_scrub(data, sizeof(data));
+          sk_scrub(header_raw, sizeof(header_raw));
           return SEEDKEEPER_ERR_SIGNATURE;
+        }
       }
 #endif
       break;
@@ -1248,8 +1381,12 @@ int seedkeeper_export_secret(kern_seedkeeper_t *sk, uint16_t id, uint8_t *out,
    * even on plaintext transports without an authentikey. */
   {
     uint8_t digest[32];
-    if (seedkeeper_sha256(dst, written, digest) != 0 ||
-        memcmp(digest, header.fingerprint, SEEDKEEPER_FINGERPRINT_SIZE) != 0)
+    int fp_bad = seedkeeper_sha256(dst, written, digest) != 0 ||
+                 memcmp(digest, header.fingerprint, SEEDKEEPER_FINGERPRINT_SIZE) != 0;
+    sk_scrub(digest, sizeof(digest));
+    sk_scrub(data, sizeof(data));
+    sk_scrub(header_raw, sizeof(header_raw));
+    if (fp_bad)
       return SEEDKEEPER_ERR_FINGERPRINT;
   }
   *out_len = written;

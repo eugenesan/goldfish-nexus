@@ -30,6 +30,8 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <linux/memfd.h>
+#include <sys/syscall.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1183,8 +1185,14 @@ static void shm_init(void)
 	struct shm_frame_hdr *h;
 
 	shm_size = sizeof(*h) + (size_t)out_w * out_h;
-	shm_fd = open(SHM_PATH, O_RDWR | O_CREAT, 0666);
-	if (shm_fd >= 0)
+	{
+		const char *envfd = getenv("GOLDFISH_FRAME_FD");
+		if (envfd && *envfd)
+			shm_fd = atoi(envfd);
+		else
+			shm_fd = open(SHM_PATH, O_RDWR | O_CREAT, 0666);
+	}
+	if (shm_fd >= 0 && !(getenv("GOLDFISH_FRAME_FD") && *getenv("GOLDFISH_FRAME_FD")))
 		fchmod(shm_fd, 0600);	/* the preview is a picture */
 	if (shm_fd < 0) {
 		printf("[shm] open %s: %s\n", SHM_PATH, strerror(errno));
@@ -1258,7 +1266,9 @@ static void crop_shm_init(void)
 	struct shm_frame_hdr *h;
 
 	crop_shm_size = sizeof(*h) + (size_t)CROP_MAX * CROP_MAX;
-	crop_shm_fd = open(CROP_PATH, O_RDWR | O_CREAT, 0666);
+	crop_shm_fd = (int)syscall(SYS_memfd_create, "goldfish-crop", 0);
+	if (crop_shm_fd < 0 && errno == ENOSYS)
+		crop_shm_fd = open(CROP_PATH, O_RDWR | O_CREAT, 0666);
 	if (crop_shm_fd >= 0)
 		fchmod(crop_shm_fd, 0600);	/* the QR crop is a picture */
 	if (crop_shm_fd < 0) {
