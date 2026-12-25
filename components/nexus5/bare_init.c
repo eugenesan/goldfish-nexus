@@ -120,29 +120,9 @@ static int bare_cmdline_int(const char *key, int def);
  * goldfish never did — from recovery bootmode the gate-timeout restart
  * looped into recovery forever.  Best-effort: absence is not fatal. */
 /* Write a BCB command ("bootloader" -> fastboot, "boot-recovery" ->
- * recovery).  The RESTART2 reason alone does not reliably enter
- * fastboot on 6.16/7.3 (observed: plain Android boot), while the LK
- * bootloader honours the BCB -- the same path Android's own
- * `reboot bootloader` uses on this device. */
-/* Write the IMEM restart reason directly (hammerhead syscon reboot-mode
- * offset 0x65c at 0xfe805000).  RESTART2 alone does not reliably enter
- * fastboot on 6.16/7.3 (observed: plain Android boot despite BCB +
- * syscon-reboot-mode=y), so set the magic ourselves before restarting:
- * 0x77665500=bootloader, 0x77665501=normal, 0x77665502=recovery. */
-static void bare_imem_reboot_mode(unsigned int magic) {
-  int fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
-  if (fd < 0) {
-    bare_log("imem: cannot open /dev/mem: %s", strerror(errno));
-    return;
-  }
-  unsigned int v = magic;
-  if (pwrite(fd, &v, sizeof(v), 0xfe80565c) == (ssize_t)sizeof(v))
-    bare_log("imem: restart reason 0x%08x written", magic);
-  else
-    bare_log("imem: write failed: %s", strerror(errno));
-  close(fd);
-}
-
+ * recovery) for dev shell reboots.  Release builds never call this
+ * from the app (no app flash writes); the kernel's syscon reboot-mode
+ * writes the IMEM reason from the RESTART2 string on warm restarts. */
 static void bare_bcb_set_command(const char *cmd) {
   int fd = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
   if (fd < 0) {
@@ -992,13 +972,10 @@ static void shell_dispatch(int fd, char *line) {
     }
     if (!reason) {
       bare_clear_bcb();
-      bare_imem_reboot_mode(0x77665501);
     } else if (strcmp(reason, "bootloader") == 0) {
       bare_bcb_set_command("bootloader");
-      bare_imem_reboot_mode(0x77665500);
     } else if (strcmp(reason, "recovery") == 0) {
       bare_bcb_set_command("boot-recovery");
-      bare_imem_reboot_mode(0x77665502);
     }
     bare_fb_clear();
     shell_print(fd, "rebooting (%s)...\r\n", reason ? reason : "android (boot partition)");

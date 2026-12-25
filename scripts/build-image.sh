@@ -167,7 +167,12 @@ BARE_EXTRA_CMDLINE=""
 [ -n "${GF_BARE_GATE_MS:-}" ] && BARE_EXTRA_CMDLINE="$BARE_EXTRA_CMDLINE goldfish_bare.gate_ms=$GF_BARE_GATE_MS"
 echo "bare cmdline extra: $BARE_EXTRA_CMDLINE"
 PACK_ARGS=(--extra-cmdline "$BARE_EXTRA_CMDLINE")
-PACK_ARGS+=(--cmdline "console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7")
+if [ "$VARIANT" = "release" ]; then
+    # Release: quiet console (warnings/errors only), no earlycon.
+    PACK_ARGS+=(--cmdline "console=ttyMSM0,115200n8 androidboot.hardware=hammerhead loop.max_part=7 loglevel=3")
+else
+    PACK_ARGS+=(--cmdline "console=ttyMSM0,115200n8 earlycon androidboot.hardware=hammerhead loop.max_part=7 loglevel=7")
+fi
 python3 "$ROOT/scripts/bootimg.py" pack \
     "$KERNEL_IMG" "$WORK/ramdisk.cpio.gz" "$OUT" "${PACK_ARGS[@]}"
 
@@ -177,10 +182,26 @@ if [ "$image_size" -gt "$MAX_SIZE" ]; then
     echo "!! boot image is larger than the boot partition ($MAX_SIZE bytes)" >&2
     exit 1
 fi
+git_rev() {
+    local dir="$1" rev
+    rev="$(git -C "$dir" rev-parse HEAD 2>/dev/null)" || { echo unknown; return; }
+    if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+        rev="$rev-dirty"
+    fi
+    echo "$rev"
+}
 {
     echo "image: $(basename "$OUT")"
     echo "kernel: 7.3 (qcom-msm8974-7.3.y-wipe)"
     echo "variant: $VARIANT"
+    echo "outer_commit: $(git_rev "$ROOT")"
+    echo "goldfish_commit: $(git_rev "$ROOT/goldfish")"
+    echo "kernel_commit: $(git_rev "${KERNEL_TREE:-$ROOT/../linux}")"
+    if [ "$VARIANT" = "dev" ]; then
+        echo "kernel_config: 7.3-dev.config"
+    else
+        echo "kernel_config: 7.3.config"
+    fi
     echo "sha256: $(sha256sum "$OUT" | cut -d" " -f1)"
     printf "pack_args:"
     for _arg in "${PACK_ARGS[@]}"; do

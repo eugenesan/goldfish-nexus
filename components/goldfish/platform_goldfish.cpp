@@ -1003,21 +1003,15 @@ void platform_parallel(void (*fn)(void *), void *a, void *b) {
 }
 
 void platform_reboot_to_bootloader() {
-  /* hammerhead syscon reboot-mode: 0x77665500 = bootloader (same as
-   * kern-nexus reboot-bootloader / bare_init). */
-  int fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+  /* Warm restart via syscon-reboot-mode: the kernel writes the IMEM
+   * reason (0x77665500 = bootloader) from the RESTART2 string; no
+   * /dev/mem access and no flash write from the app.  REBOOT_COLD
+   * would hard-reset and drop the reason, so request warm first. */
+  int fd = open("/sys/kernel/reboot/mode", O_WRONLY | O_CLOEXEC);
   if (fd >= 0) {
-    unsigned int magic = 0x77665500u;
-    (void)pwrite(fd, &magic, sizeof(magic), 0xfe80565c);
+    ssize_t noz = write(fd, "warm", 4);
+    (void)noz;
     close(fd);
-  }
-  int bcb = open("/dev/mmcblk0p15", O_RDWR | O_CLOEXEC);
-  if (bcb >= 0) {
-    char page[2048] = {0};
-    memcpy(page, "bootloader", 10);
-    (void)pwrite(bcb, page, sizeof(page), 0);
-    fsync(bcb);
-    close(bcb);
   }
   sync();
   (void)syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
