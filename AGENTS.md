@@ -3,7 +3,8 @@
 Read `docs/status.md` first (current picture and open items), then
 `docs/build.md` / `docs/camera.md` for the area you touch,
 `docs/security.md` (threat model, limitations, secure-use rules and
-audit disposition) and `docs/design.md` (architecture/decisions,
+audit disposition), `docs/hardware.md` (modem/radio and TrustZone
+posture) and `docs/design.md` (architecture/decisions,
 upstream snapshot + deviations).  Historical bootstrap and early
 development reports live in `docs/archive/`.
 

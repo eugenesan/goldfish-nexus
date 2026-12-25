@@ -130,6 +130,8 @@ the build either (`version.h` goes under the target root).
 - [`docs/security.md`](docs/security.md) — security model, hardware
   limits (unlocked bootloader), secure-use recommendations and audit
   disposition.
+- [`docs/hardware.md`](docs/hardware.md) — modem/radio and
+  TrustZone/QSEECOM posture (imported kern investigation, 7.3 specifics).
 - [`docs/design.md`](docs/design.md) — architecture, key decisions,
   upstream snapshot and every deviation from upstream.
 - [`docs/archive/`](docs/archive/) — historical bootstrap and early

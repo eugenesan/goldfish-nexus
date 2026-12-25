@@ -39,7 +39,9 @@ in `camera.md`; historical reports in `archive/`.
   shutdown so the device stays off instead of warm-resetting into
   Android (shared-kernel change, `../linux` `wipe.c`).
   Security model, accepted residual risks and secure-use rules are in
-  `security.md`.  The dev kernel is built without `CONFIG_QCOM_RAM_WIPE_ON_POWEROFF`
+  `security.md`; modem/radio and TrustZone/QSEECOM posture is in
+  `hardware.md` (imported kern investigation, checked against this
+  port's 7.3 config/DTS).  The dev kernel is built without `CONFIG_QCOM_RAM_WIPE_ON_POWEROFF`
   (`7.3-dev.config`): dev poweroff/reboot must not detour through the
   wipe boot into `recovery`; release keeps the wipe-on-poweroff
   kernel.  Restarts go out warm (`/sys/kernel/reboot/mode=warm`

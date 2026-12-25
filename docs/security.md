@@ -40,7 +40,9 @@ what remains accepted risk.
 - **No hardware root of trust / TEE:** there is no secure element or
   hardware-backed key on the phone side; all signer code runs as root in one
   Linux userland.  SeedKeeper card security is the card's own; the card is
-  treated as a trusted external device (§4).
+  treated as a trusted external device (§4).  Modem/radio and
+  TrustZone/QSEECOM posture (drivers off, what stays uninitialized and
+  untouched, implications) is detailed in [`hardware.md`](hardware.md).
 - **Physical attacker:** fastboot RAM dumping/flashing, EDL, chip-off, a
   10-second power-button reset, battery pull, or holding Volume-Down during
   a reboot are outside what software on the device can prevent.  Tamper
