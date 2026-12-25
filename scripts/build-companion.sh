@@ -81,18 +81,24 @@ if [ -z "${GF_COMPANION_SRC:-}" ]; then
         git -C "$SRC" checkout -q "$TARGET_COMMIT"
     }
 fi
-[ -f "$SRC/src-tauri/Cargo.toml" ] || {
+# Accept either the repo checkout root (companion/src-tauri) or the
+# companion directory itself (src-tauri).
+if [ -f "$SRC/src-tauri/Cargo.toml" ]; then
+    COMPANION_DIR="$SRC"
+elif [ -f "$SRC/companion/src-tauri/Cargo.toml" ]; then
+    COMPANION_DIR="$SRC/companion"
+else
     echo "build-companion: no companion checkout at $SRC (set GF_COMPANION_SRC)" >&2
     exit 1
-}
-echo "build-companion: source $SRC @ $(git -C "$SRC" rev-parse --short HEAD)"
+fi
+echo "build-companion: source $COMPANION_DIR @ $(git -C "$COMPANION_DIR" rev-parse --short HEAD)"
 
 if [ "$CLEAN" = "1" ]; then
     echo "build-companion: removing $CARGO_TARGET_DIR"
     rm -rf -- "$CARGO_TARGET_DIR"
 fi
 
-(cd "$SRC/src-tauri" && cargo build $RELEASE_FLAG)
+(cd "$COMPANION_DIR/src-tauri" && cargo build $RELEASE_FLAG)
 
 BIN="$CARGO_TARGET_DIR/$PROFILE/goldfish-companion"
 [ -x "$BIN" ] || { echo "build-companion: expected binary missing at $BIN" >&2; exit 1; }
