@@ -32,9 +32,20 @@ in `camera.md`; historical reports in `archive/`.
   `/data` mount/wipe/format/fsck anywhere.  On power-off the
   supervisor kills/reaps all children and wipe-reboots, relying on
   `exit_mm` + `INIT_ON_FREE` to zero freed RAM before reset.
-  Release builds compile the serial shell out and ship no busybox;
+  The dev kernel is built without `CONFIG_QCOM_RAM_WIPE_ON_POWEROFF`
+  (`7.3-dev.config`): dev poweroff/reboot must not detour through the
+  wipe boot into `recovery`; release keeps the wipe-on-poweroff
+  kernel.  Restarts go out warm (`/sys/kernel/reboot/mode=warm`
+  before RESTART2) so the PMIC does not hard-reset and drop the IMEM
+  restart reason LK uses to enter fastboot/recovery.  Release builds
+  compile the serial shell out and ship no busybox;
   dev builds keep the native bare-sh front door (busybox ash via its
-  `sh` command), `--selftest` and the `ui_cmd` FIFO hooks.
+  `sh` command), `--selftest` and the `ui_cmd` FIFO hooks.  Dev ACM is
+  split into dedicated endpoints (shell / length-prefixed gzip
+  transfer / kmsg log mirror) — multiplexing bulk transfers over the
+  shell tty wedged grabs reliably.  Session timeout defaults to
+  5 min in release, off in dev (long grab/debug sessions must not
+  self-power-off mid-transfer).
 - **Firmware:** fork submodule (below) carrying the §4.9 UI
   revisions (Home/Wallet hamburger menu, Power-off page, short/long
   power button, SeedKeeper hub/new/load/save, Settings/About with

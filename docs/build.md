@@ -38,9 +38,12 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # dev: NEVER flash boot
 
 Release images are delivered to `recovery` only, and only when told.
 Dev images include the bare serial shell, busybox, `--selftest`
-(`vectors`, `cam`, `sk <PIN>`) and `/tmp/goldfish/ui_cmd` FIFO hooks
+(`vectors`, `cam`, `sk <PIN>`), `/tmp/goldfish/ui_cmd` FIFO hooks
 (`goto`, `screen`, `short`, `long`, `scanstats`, `preview`, SeedKeeper
-flow commands).  Start the delivered signer only from a complete
+flow commands) and a three-endpoint ACM gadget (shell / transfer /
+log; see `scripts/dev/README.md`).  The dev kernel is the no-wipe
+variant (`7.3-dev.config`: no poweroff-wipe intercept); release keeps
+`7.3.config`.  The session timeout defaults to off in dev builds.  Start the delivered signer only from a complete
 power-off with USB disconnected; heavy dev uses no-wipe kernels.
 
 Returning a running dev device to fastboot: clear the wipe marker
