@@ -68,7 +68,10 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   the first review are in, remaining open: startup SHA-256 self-test (G15),
   target/sim worker regression harness with fault-injecting mock card
   (G10), signed manifests / independent reproducibility result (G14),
-  kernel-side misc GPT lookup (G16).  Release delivery test: flash a
+  kernel-side misc GPT lookup (G16).  Reproducible release builds
+  verified 2026-12-25: two clean builds -> identical image sha256
+  (`ae695580…`) and logical hash/words (`trigger goose rail wrestle`).
+  Release delivery test: flash a
   release image to `recovery` and boot it as delivered (only when told;
   dev flow remains `fastboot boot`).
 - Real-card UI load/new/save/delete end-to-end on a card with a

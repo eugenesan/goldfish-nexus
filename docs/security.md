@@ -205,8 +205,9 @@ what remains accepted risk.
 8. **Build supply chain / reproducibility.**  Source archives are hash-
    pinned, but PlatformIO toolchains/Unity test dependencies are not fully
    pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
-   mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used and tested by building
-   twice (see `status.md`).  Manifests are produced only by `--clean` builds
+   mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used; verified 2026-12-25 by
+   two consecutive `--clean --release` builds producing byte-identical images
+   (`ae695580…`) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
    still depends on a trusted source/independent channel.  Compare full
