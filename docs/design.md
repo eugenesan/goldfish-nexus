@@ -38,7 +38,8 @@ in `camera.md`; historical reports in `archive/`.
   `qcom_wipe_poweroff()` and programs the PMIC PON PS_HOLD type to
   shutdown so the device stays off instead of warm-resetting into
   Android (shared-kernel change, `../linux` `wipe.c`).
-  The dev kernel is built without `CONFIG_QCOM_RAM_WIPE_ON_POWEROFF`
+  Security model, accepted residual risks and secure-use rules are in
+  `security.md`.  The dev kernel is built without `CONFIG_QCOM_RAM_WIPE_ON_POWEROFF`
   (`7.3-dev.config`): dev poweroff/reboot must not detour through the
   wipe boot into `recovery`; release keeps the wipe-on-poweroff
   kernel.  Restarts go out warm (`/sys/kernel/reboot/mode=warm`
@@ -211,10 +212,11 @@ New files in `components/goldfish/`:
   BSP PMIC power-off/wipe path.
 - `device_verify.{c,h}` (new): adapted from kern-nexus
   `components/nexus5/device_verify.{c,h}` without file-state hashing;
-  partition/GPT/boot/recovery hashes, lock flag, uname (only kernel
-  line; boot-reason/BCB fields dropped) and global
-  `goldfish-device-fingerprint-v1` fingerprint; extern C, log prefix
-  `goldfish-nexus verify`.
+  bootloader-chain (`sbl1`/`sbl1b`/`rpm`/`rpmb`/`tz`/`tzb`/`sdi`/
+  `aboot`/`abootb`/`laf`), full primary+backup GPT, boot/recovery
+  logical hashes, lock flag, uname (only kernel line; boot-reason/BCB
+  fields dropped) and global `goldfish-device-fingerprint-v2`
+  fingerprint; extern C, log prefix `goldfish-nexus verify`.
 - `scripts/dev/*` (new): adapted from kern-nexus device helpers for
   goldfish fastboot/recovery deploy and serial screen/transfer diagnostics
   (`screen-grab.py`, `uart_exec.py`, `uart_capture.py`, `serial-cmd.py`,

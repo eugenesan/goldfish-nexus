@@ -2,9 +2,10 @@
 
 Read this first in a new session.  Hard rules are in `AGENTS.md`;
 build/device recipes are in `build.md`, the camera pipeline in
-`camera.md`, and architecture/design decisions plus upstream
-snapshot/deviations in `design.md`.  Historical bootstrap and early
-development reports are in `archive/`.
+`camera.md`, the security model/secure-use guide in `security.md`,
+and architecture/design decisions plus upstream snapshot/deviations
+in `design.md`.  Historical bootstrap and early development reports
+are in `archive/`.
 
 | | |
 |---|---|
@@ -33,8 +34,9 @@ development reports are in `archive/`.
 - Settings/About/Analyze Device: RAM-only brightness (default 50%),
   screensaver idle (default 60 s), session timeout (default 300 s,
   wipe + power-off on expiry); About shows version + battery state and
-  folds in Analyze Device (partition/GPT/boot/recovery hashes and
-  device fingerprint words, no file-state hash, no boot-reason/BCB fields).
+  folds in Analyze Device (bootloader-chain + primary/backup GPT/boot/
+  recovery hashes and device fingerprint v2 words; full SHA-256 on the
+  page; no file-state hash, no boot-reason/BCB fields).
 - Power-off page (kern-style): light device fingerprint measured in a
   worker, "Details: About page" referral, second wipe-reboot note and
   red USB/charger-connected warning (follows connection live); battery
@@ -61,8 +63,10 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
 - Native 1080x1920 UI metrics/fonts: the target currently runs
   the 240x426 logical UI scaled 4.5x to fill the panel (elements large
   but accepted for now; mild gray-font fringing on hardware).
-- Release delivery test: flash a release image to `recovery` and boot
-  it as delivered (only when told; dev flow remains `fastboot boot`).
+- External security audit (see `security.md` for the current
+  self-review, limitations and secure-use rules); release delivery test:
+  flash a release image to `recovery` and boot it as delivered (only
+  when told; dev flow remains `fastboot boot`).
 - Real-card UI load/new/save/delete end-to-end on a card with a
   disposable secret (existing card secrets must not be deleted).
 - `.gitmodules` still uses the HTTPS fork URL (both remotes are SSH and

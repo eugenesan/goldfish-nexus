@@ -1,10 +1,11 @@
 # Agent notes
 
 Read `docs/status.md` first (current picture and open items), then
-`docs/build.md` / `docs/camera.md` for the area you touch and
-`docs/design.md` (architecture/decisions, upstream snapshot +
-deviations).  Historical bootstrap and early development reports
-live in `docs/archive/`.
+`docs/build.md` / `docs/camera.md` for the area you touch,
+`docs/security.md` (threat model, limitations, secure-use rules and
+audit disposition) and `docs/design.md` (architecture/decisions,
+upstream snapshot + deviations).  Historical bootstrap and early
+development reports live in `docs/archive/`.
 
 Project shape: `goldfish-nexus` is a **separate project** borrowing code and
 knowledge from kern-nexus, targeting the LG Nexus 5 as parallel bare images.

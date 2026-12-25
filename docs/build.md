@@ -45,6 +45,12 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # dev: NEVER flash boot
 ```
 
 Release images are delivered to `recovery` only, and only when told.
+The manifest records the outer/goldfish/kernel commit IDs and kernel
+config variant; builds are not bit-reproducible (kernel timestamp), so
+compare a flashed image against its published manifest (see
+`security.md`).  Release boot cmdline is quiet (`loglevel=3`, no
+earlycon) and the release kernel disables DEVMEM/DEVPORT/DEBUG_FS with
+usercopy/slab/dmesg hardening; the dev kernel keeps dev interfaces.
 Dev images include the bare serial shell, busybox, `--selftest`
 (`vectors`, `cam`, `sk <PIN>`), `/tmp/goldfish/ui_cmd` FIFO hooks
 (`goto`, `screen`, `short`, `long`, `scanstats`, `preview`, SeedKeeper

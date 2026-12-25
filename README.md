@@ -127,6 +127,9 @@ the build either (`version.h` goes under the target root).
   baseline and open items.
 - [`docs/build.md`](docs/build.md) — build, test and device workflow.
 - [`docs/camera.md`](docs/camera.md) — camera/QR pipeline.
+- [`docs/security.md`](docs/security.md) — security model, hardware
+  limits (unlocked bootloader), secure-use recommendations and audit
+  disposition.
 - [`docs/design.md`](docs/design.md) — architecture, key decisions,
   upstream snapshot and every deviation from upstream.
 - [`docs/archive/`](docs/archive/) — historical bootstrap and early
