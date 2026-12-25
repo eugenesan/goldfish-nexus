@@ -27,7 +27,10 @@ typedef struct {
   /* SHA-256 over the whole partition (raw bytes, partition size). */
   uint8_t aboot_sha[32]; /* aboot (LK) partition, located via GPT by
                             name (raw segment image on-device) */
-  uint8_t gpt_sha[32];   /* primary GPT header + entries */
+  uint8_t bootloader_chain_sha[32]; /* aggregate over the bootloader-chain
+                            partitions by GPT name: sbl1, sbl1b, rpm,
+                            rpmb, tz, tzb, sdi, aboot, abootb, laf */
+  uint8_t gpt_sha[32];   /* primary + backup GPT headers and entries */
 
   /* Logical Android boot-image hashes for boot and recovery:
    * SHA256(header page || kernel || ramdisk), page-aligned sections.
@@ -36,8 +39,9 @@ typedef struct {
   uint8_t recovery_logical_sha[32];
 
   /* Whole-device fingerprint over the stored state only:
-   * SHA256(domain || aboot || boot || recovery || unlocked).
-   * goldfish-nexus domain v1. */
+   * SHA256(domain || gpt || aboot || bootloader-chain || boot ||
+   * recovery || unlocked).  Domain v2 (v1 covered aboot/boot/
+   * recovery/lock without GPT and the bootloader chain). */
   uint8_t global_sha[32];
 
   /* Lock flag from the devinfo partition (plain eMMC on
@@ -55,9 +59,10 @@ typedef struct {
 int device_verify_measure(device_verify_result_t *out);
 
 /* Light fingerprint for the power-off confirmation page: the same
- * whole-device fingerprint as the full measure (domain || aboot ||
- * boot || recovery || unlocked), plus the recovery logical hash.
- * Blocking; call on a worker.  Returns 0 on success. */
+ * whole-device fingerprint as the full measure (domain || gpt ||
+ * aboot || bootloader-chain || boot || recovery || unlocked), plus
+ * the recovery logical hash.  Blocking; call on a worker.  Returns
+ * 0 on success. */
 int device_verify_light_fingerprint(uint8_t global_sha[32],
                                     uint8_t recovery_sha[32]);
 

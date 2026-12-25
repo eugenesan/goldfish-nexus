@@ -385,6 +385,93 @@ done:
   return rc;
 }
 
+/* Hash the full GPT: primary header + entry array and backup header +
+ * backup entry array (located from the backup header's own
+ * partition_entry_lba).  A changed partition map or backup copy must
+ * change the fingerprint; the old primary-header-only assumption
+ * missed the backup. */
+static int measure_gpt(uint8_t out[32]) {
+  uint8_t hdr[512], bhdr[512];
+  uint64_t disk_sz = 0, entries_lba = 0, bentries_lba = 0;
+  uint32_t num = 0, esz = 0, bnum = 0, besz = 0;
+  dv_sha256_ctx ctx;
+  int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
+  int ok = 1;
+
+  if (fd < 0)
+    return -1;
+  if (ioctl(fd, BLKGETSIZE64, &disk_sz) != 0 || disk_sz < 34 * 512ULL)
+    ok = 0;
+  if (ok && (lseek(fd, 512, SEEK_SET) < 0 ||
+             read(fd, hdr, sizeof(hdr)) != (ssize_t)sizeof(hdr) ||
+             memcmp(hdr, "EFI PART", 8) != 0))
+    ok = 0;
+  if (ok) {
+    memcpy(&entries_lba, hdr + 72, 8);
+    memcpy(&num, hdr + 80, 4);
+    memcpy(&esz, hdr + 84, 4);
+    if (!entries_lba || !num || num > 1024 || esz < 128 || esz > 4096)
+      ok = 0;
+  }
+  if (ok && (lseek(fd, (off_t)(disk_sz - 512), SEEK_SET) < 0 ||
+             read(fd, bhdr, sizeof(bhdr)) != (ssize_t)sizeof(bhdr) ||
+             memcmp(bhdr, "EFI PART", 8) != 0))
+    ok = 0;
+  if (ok) {
+    memcpy(&bentries_lba, bhdr + 72, 8);
+    memcpy(&bnum, bhdr + 80, 4);
+    memcpy(&besz, bhdr + 84, 4);
+    if (!bentries_lba || !bnum || bnum > 1024 || besz < 128 ||
+        besz > 4096)
+      ok = 0;
+  }
+  dv_sha256_init(&ctx);
+  if (ok && hash_region_fd(&ctx, fd, 512, sizeof(hdr)) == 0 &&
+      hash_region_fd(&ctx, fd, entries_lba * 512,
+                     (uint64_t)num * esz) == 0 &&
+      hash_region_fd(&ctx, fd, disk_sz - 512, sizeof(bhdr)) == 0 &&
+      hash_region_fd(&ctx, fd, bentries_lba * 512,
+                     (uint64_t)bnum * besz) == 0) {
+    dv_sha256_finish(&ctx, out);
+  } else {
+    memset(out, 0, 32);
+    ok = 0;
+  }
+  close(fd);
+  if (!ok)
+    dv_log("gpt measurement incomplete");
+  return ok ? 0 : -1;
+}
+
+/* Aggregate hash over the bootloader-chain partitions (all small
+ * except laf; located by GPT name).  Missing partition => ok=0 and the
+ * missing entry hashes as zeros, so an incomplete fingerprint cannot
+ * match a published one. */
+static int measure_chain(uint8_t out[32]) {
+  static const char *const names[] = {
+      "sbl1", "sbl1b", "rpm", "rpmb", "tz", "tzb",
+      "sdi",  "aboot", "abootb", "laf", NULL};
+  dv_sha256_ctx ctx;
+  int ok = 1;
+
+  dv_sha256_init(&ctx);
+  dv_sha256_update(&ctx, (const uint8_t *)"goldfish-bootloader-chain-v1",
+                   sizeof("goldfish-bootloader-chain-v1") - 1);
+  for (int i = 0; names[i]; i++) {
+    uint8_t h[32];
+    size_t nlen = strlen(names[i]) + 1;
+    dv_sha256_update(&ctx, (const uint8_t *)names[i], nlen);
+    if (hash_gpt_part(names[i], h) != 0) {
+      ok = 0;
+      memset(h, 0, sizeof(h));
+      dv_log("chain partition %s unavailable", names[i]);
+    }
+    dv_sha256_update(&ctx, h, sizeof(h));
+  }
+  dv_sha256_finish(&ctx, out);
+  return ok ? 0 : -1;
+}
+
 /* Locate and hash the aboot partition: GPT by name first, then the
  * by-name symlink (TWRP boots), then the historical p6 guess. */
 static int find_aboot(uint8_t out[32]) {
@@ -417,16 +504,16 @@ static void read_uname(device_verify_result_t *r) {
  * as the flashed install measures. */
 static void compute_global(device_verify_result_t *r) {
   dv_sha256_ctx ctx;
-  /* v4: boot/recovery logical hashes are now the documented
-   * header||kernel||ramdisk digests (the GPT hashing path used
-   * whole-disk absolute offsets for partition-relative sections),
-   * so the fingerprint value changes for identical stored state. */
-  static const char domain[] = "goldfish-device-fingerprint-v1";
+  /* v2: adds the full GPT (primary+backup) and the bootloader-chain
+   * partitions; those were missing from the v1 fingerprint. */
+  static const char domain[] = "goldfish-device-fingerprint-v2";
   uint8_t unk = r->unlocked < 0 ? 0xff : (uint8_t)r->unlocked;
 
   dv_sha256_init(&ctx);
   dv_sha256_update(&ctx, (const uint8_t *)domain, sizeof(domain) - 1);
+  dv_sha256_update(&ctx, r->gpt_sha, 32);
   dv_sha256_update(&ctx, r->aboot_sha, 32);
+  dv_sha256_update(&ctx, r->bootloader_chain_sha, 32);
   dv_sha256_update(&ctx, r->boot_logical_sha, 32);
   dv_sha256_update(&ctx, r->recovery_logical_sha, 32);
   dv_sha256_update(&ctx, &unk, 1);
@@ -446,23 +533,10 @@ static int measure_inner(device_verify_result_t *r) {
 
   if (find_aboot(r->aboot_sha) != 0)
     ok = 0;
-  /* Primary GPT header + entries (backup covered by the same
-   * lookup succeeding at all; hash the primary region). */
-  {
-    dv_sha256_ctx ctx;
-    int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
-    int gpt_ok = 0;
-    if (fd >= 0) {
-      dv_sha256_init(&ctx);
-      if (hash_region_fd(&ctx, fd, 512, 512 * 33) == 0) {
-        dv_sha256_finish(&ctx, r->gpt_sha);
-        gpt_ok = 1;
-      }
-      close(fd);
-    }
-    if (!gpt_ok)
-      ok = 0;
-  }
+  if (measure_gpt(r->gpt_sha) != 0)
+    ok = 0;
+  if (measure_chain(r->bootloader_chain_sha) != 0)
+    ok = 0;
   {
     /* GPT by name first (p18 is laf, also ANDROID! -- probing
      * candidates by magic hashes the wrong partition). */
