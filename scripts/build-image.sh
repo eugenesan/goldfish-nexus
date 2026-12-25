@@ -9,9 +9,10 @@
 #
 # Target kernel is Linux 7.3 only (LTS, supported until end of 2028) from the
 # shared ../linux tree (KERNEL_TREE), branch qcom-msm8974-7.3.y-wipe.
-#   --dev      shell + busybox
+#   --dev      shell + busybox, no-wipe kernel (poweroff does not detour
+#              through the wipe boot; see 7.3-dev.config)
 #              (default) -> artifacts/goldfish-nexus-bare-dev.img(+.manifest)
-#   --release  no shell, no busybox
+#   --release  no shell, no busybox, wipe-on-poweroff kernel
 #              -> artifacts/goldfish-nexus-bare-release.img(+.manifest)
 #   --autostart  skip the Vol+ gate (dev default; --no-autostart re-enables)
 #   --no-publish build only into $GOLDFISH_NEXUS_BUILD/boot-goldfish-bare-{dev,release}.img
@@ -60,7 +61,7 @@ else
 fi
 
 PUBLISH_NAME="bare-$VARIANT"
-KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$GOLDFISH_NEXUS_BUILD/ko-bare}"
+KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$GOLDFISH_NEXUS_BUILD/ko-bare-$VARIANT}"
 GOLDFISH_BIN="$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT"
 GOLDFISH_BUILD_DIR="$GOLDFISH_NEXUS_BUILD/gf-$VARIANT"
 WORK="$GOLDFISH_NEXUS_BUILD/bare-rd-$VARIANT"
@@ -83,7 +84,7 @@ bash "$ROOT/scripts/build-deps.sh" --only arm >/dev/null
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     export KERNEL_OUT="$KERNEL_OUT_BARE"
     export KERNEL_TREE
-    bash scripts/build-kernel.sh
+    bash scripts/build-kernel.sh "--$VARIANT"
 fi
 KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
 [ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }

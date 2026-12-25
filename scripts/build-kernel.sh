@@ -3,8 +3,13 @@
 # from the shared ../linux tree using the tracked minimal defconfig
 # components/nexus5/kernel-configs/7.3.config (borrowed from kern-nexus).
 #
-#   bash scripts/build-kernel.sh [--config] [--save-config] [--clean]
+#   bash scripts/build-kernel.sh [--dev|--release] [--config]
+#                                [--save-config] [--clean]
 #                                [--out DIR] [--jobs N] [--tree DIR]
+#
+# --release (default) uses 7.3.config (wipe-on-poweroff kernel);
+# --dev uses 7.3-dev.config (same but CONFIG_QCOM_RAM_WIPE_ON_POWEROFF
+# off: dev poweroff/reboot must not detour through the wipe boot).
 #
 # Env: KERNEL_TREE, KERNEL_OUT, JOBS, CROSS, CCACHE_DISABLE,
 #      KERNEL_ALLOW_DIRTY.
@@ -16,6 +21,7 @@ source "$ROOT/scripts/env.sh"
 usage() { awk 'NR==1 {next} /^#/ {sub(/^#[ ]?/,""); print; next} {exit}' "$0"; }
 
 CLEAN=0
+VARIANT=release
 CONFIG_ONLY=0
 SAVE_CONFIG=0
 OUT="${KERNEL_OUT:-}"
@@ -23,6 +29,8 @@ JOBS=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --clean) CLEAN=1 ;;
+        --dev) VARIANT=dev ;;
+        --release) VARIANT=release ;;
         --config) CONFIG_ONLY=1 ;;
         --save-config) SAVE_CONFIG=1 ;;
         --out) shift; OUT="${1:-}" ;;
@@ -39,8 +47,8 @@ done
 
 gf_kernel_resolve_tree || exit 1
 
-OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare}"
-CFG="$ROOT/components/nexus5/kernel-configs/7.3.config"
+OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare-$VARIANT}"
+CFG="$ROOT/components/nexus5/kernel-configs/7.3-$VARIANT.config"
 
 CROSS="${CROSS:-arm-linux-gnueabihf-}"
 CCACHE_BIN=""
@@ -67,8 +75,8 @@ fi
 
 [ -f "$CFG" ] || { echo "no kernel config at $CFG" >&2; exit 1; }
 cp -f "$CFG" "$OUT/.config"
-echo "kernel(7.3): tree $KERNEL_TREE (branch $KERNEL_BRANCH)"
-echo "kernel(7.3): config $CFG -> $OUT"
+echo "kernel(7.3-$VARIANT): tree $KERNEL_TREE (branch $KERNEL_BRANCH)"
+echo "kernel(7.3-$VARIANT): config $CFG -> $OUT"
 make "${MAKE_ARGS[@]}" olddefconfig >"$OUT.config.log" 2>&1 \
     || { tail -25 "$OUT.config.log"; exit 1; }
 
@@ -87,7 +95,7 @@ if [ -n "$banned" ]; then
 fi
 
 if [ "$CONFIG_ONLY" = "1" ]; then
-    echo "kernel(7.3): config only -> $OUT/.config"
+    echo "kernel(7.3-$VARIANT): config only -> $OUT/.config"
     exit 0
 fi
 
@@ -102,4 +110,4 @@ cat "$ZIMAGE" "$DTB" > "$OUT/arch/arm/boot/zImage-dtb"
     echo "missing $OUT/arch/arm/boot/zImage-dtb (see $OUT.build.log)" >&2
     exit 1
 }
-echo "kernel(7.3): $OUT/arch/arm/boot/zImage-dtb"
+echo "kernel(7.3-$VARIANT): $OUT/arch/arm/boot/zImage-dtb"

@@ -18,7 +18,9 @@
  * /dev/ttyMSM0 (uart) and /dev/ttyGS0 (acm).  Their `sh` command
  * fork+execs the static busybox ash from the initramfs on the same
  * line; the native loop remains as the supervised front door (see
- * shell_busybox in bare_init.c).
+ * shell_busybox in bare_init.c).  Two further dedicated ACM
+ * endpoints keep bulk traffic off the shell tty: ttyGS1 (transfer:
+ * fb grabs/files) and ttyGS2 (kmsg log mirror).
  */
 
 #ifdef GOLDFISH_BARE_INIT
@@ -58,6 +60,15 @@ void bare_supervisor_poweroff_if_child(void);
 
 /* One-transport native shell loop ("uart" or "acm"); never returns. */
 int bare_shell_one(const char *which);
+
+/* ACM transfer endpoint servant (/dev/ttyGS1): line protocol
+ * PING/FBINFO/FB/GET/PUT/PUTGZ with gzip streams (see bare_init.c).
+ * Runs in its own forked child; never returns. */
+int bare_xfer_main(void);
+
+/* ACM log servant (/dev/ttyGS2): mirrors /dev/kmsg to the tty.
+ * Runs in its own forked child; never returns. */
+int bare_acmlog_main(void);
 
 /* Firmware servant: answers the kernel's sysfs firmware requests
  * (/sys/class/firmware/<name>/{loading,data}) from /lib/firmware, the

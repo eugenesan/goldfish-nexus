@@ -182,6 +182,19 @@ static void bare_clear_bcb(void) {
 }
 
 static int bare_restart(const char *reason) {
+  /* The reboot-mode syscon driver writes the IMEM restart reason from
+   * the RESTART2 string, but the default REBOOT_COLD makes the PMIC
+   * hard-reset and drops that reason (LK then boots the normal
+   * partition regardless of "bootloader").  Warm preserves it.
+   * Best-effort: pure proc/sys may not be up on the earliest paths. */
+  {
+    int rfd = open("/sys/kernel/reboot/mode", O_WRONLY | O_CLOEXEC);
+    if (rfd >= 0) {
+      ssize_t noz = write(rfd, "warm", 4);
+      (void)noz;
+      close(rfd);
+    }
+  }
   /* LINUX_REBOOT_CMD_RESTART2 carries the reason string the MSM restart
    * driver understands ("bootloader", "recovery", ...).  NULL = plain
    * restart, which boots the boot partition (Android when the bare
@@ -1175,6 +1188,14 @@ static int bare_acm_configfs(void) {
   mkdir("/sys/kernel/config/usb_gadget/g1/functions/acm.usb0", 0755);
   symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb0",
           "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb0");
+  /* Dedicated transfer + log endpoints (ttyGS1/Goldfish-xfer, ttyGS2/kmsg):
+   * multiplexing transfers over the shell tty wedged grabs reliably. */
+  mkdir("/sys/kernel/config/usb_gadget/g1/functions/acm.usb1", 0755);
+  symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb1",
+          "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb1");
+  mkdir("/sys/kernel/config/usb_gadget/g1/functions/acm.usb2", 0755);
+  symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb2",
+          "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb2");
 
   d = opendir("/sys/class/udc");
   if (d) {
@@ -1384,6 +1405,440 @@ int bare_shell_one(const char *which) {
       t.fd = -1;
       t.announced = 0;
     }
+  }
+  return 0;
+}
+
+
+/* --- ACM transfer endpoint (/dev/ttyGS1) ----------------------------------
+ *
+ * Dedicated file-transfer tty, deliberately separate from the shell
+ * ttyGS0: no prompts, no echo, no kernel console spam interleaved in
+ * the byte stream.  Line protocol (host -> device):
+ *   PING                -> "PONG goldfish-xfer-1\n"
+ *   FBINFO              -> "OK <xres> <yres> <stride> <pages> <bpp>\n"
+ *   FB <page>           -> "OKGZ <n>\n" + gzip(framebuffer page) bytes
+ *   GET <path>          -> "OKGZ <n>\n" + gzip(file) bytes
+ *   PUT <path> <n>      -> <n> raw bytes, then "OK\n"
+ *   PUTGZ <path> <n>    -> <n> gzip bytes, then "OK\n"
+ * Errors reply "ERR <detail>\n".  GET/FB compress device-side with
+ * busybox gzip into a tmpfile first so the byte count is known up
+ * front.  Dev builds only (this whole block is GOLDFISH_BARE_SHELL). */
+static int xfer_write_all(int fd, const char *buf, size_t len) {
+  while (len > 0) {
+    ssize_t n = write(fd, buf, len);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      return -1;
+    }
+    buf += n;
+    len -= (size_t)n;
+  }
+  return 0;
+}
+
+static int xfer_read_line(int fd, char *buf, size_t cap) {
+  size_t len = 0;
+  while (len + 1 < cap) {
+    char c;
+    ssize_t n = read(fd, &c, 1);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      return -1;
+    }
+    if (n == 0)
+      return -1; /* EOF: host went away */
+    if (c == '\n')
+      break;
+    if (c != '\r')
+      buf[len++] = c;
+  }
+  buf[len] = '\0';
+  return (int)len;
+}
+
+static int xfer_open_tty(const char *path) {
+  int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0)
+    return -1;
+  struct termios tio;
+  if (tcgetattr(fd, &tio) == 0) {
+    cfmakeraw(&tio);
+    tio.c_cflag |= (CLOCAL | CREAD | CS8);
+    tio.c_cc[VMIN] = 1;
+    tio.c_cc[VTIME] = 0;
+    tcsetattr(fd, TCSANOW, &tio);
+  }
+  int fl = fcntl(fd, F_GETFL);
+  if (fl >= 0)
+    fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
+  return fd;
+}
+
+static int xfer_wait_ok(pid_t pid) {
+  int st = 0;
+  pid_t w;
+  do {
+    w = waitpid(pid, &st, 0);
+  } while (w < 0 && errno == EINTR);
+  return (w == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : -1;
+}
+
+static int xfer_path_ok(const char *path) {
+  return path && path[0] == '/' && strlen(path) < 200 && !strstr(path, "..");
+}
+
+/* gzip a regular file into tmp; returns compressed size or -1. */
+static int xfer_gzip_path(const char *path, const char *tmp, long long *size_out) {
+  pid_t pid = fork();
+  if (pid == 0) {
+    int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (out < 0)
+      _exit(127);
+    dup2(out, STDOUT_FILENO);
+    execl("/bin/busybox", "gzip", "-c", path, (char *)NULL);
+    _exit(127);
+  }
+  if (pid < 0 || xfer_wait_ok(pid) != 0)
+    return -1;
+  struct stat st;
+  if (stat(tmp, &st) != 0)
+    return -1;
+  *size_out = (long long)st.st_size;
+  return 0;
+}
+
+/* gzip one framebuffer page (dd | gzip) into tmp. */
+static int xfer_gzip_fb(unsigned long long page_off, unsigned long long page_size,
+                        const char *tmp, long long *size_out) {
+  char skip[48], count[48], bsarg[32];
+  const char *bs = "1";
+  unsigned long long skipn = page_off, countn = page_size;
+  if (page_size % 4096 == 0 && page_off % 4096 == 0) {
+    bs = "4096";
+    skipn = page_off / 4096;
+    countn = page_size / 4096;
+  }
+  snprintf(bsarg, sizeof(bsarg), "bs=%s", bs);
+  snprintf(skip, sizeof(skip), "skip=%llu", skipn);
+  snprintf(count, sizeof(count), "count=%llu", countn);
+  int pfd[2];
+  if (pipe(pfd) != 0)
+    return -1;
+  pid_t dd = fork();
+  if (dd == 0) {
+    dup2(pfd[1], STDOUT_FILENO);
+    close(pfd[0]);
+    close(pfd[1]);
+    execl("/bin/busybox", "dd", "if=/dev/fb0", bsarg, skip, count, (char *)NULL);
+    _exit(127);
+  }
+  pid_t gz = fork();
+  if (gz == 0) {
+    int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (out < 0)
+      _exit(127);
+    dup2(pfd[0], STDIN_FILENO);
+    dup2(out, STDOUT_FILENO);
+    close(pfd[0]);
+    close(pfd[1]);
+    execl("/bin/busybox", "gzip", "-c", "-9", (char *)NULL);
+    _exit(127);
+  }
+  close(pfd[0]);
+  close(pfd[1]);
+  if (dd < 0 || gz < 0)
+    return -1;
+  int rc1 = xfer_wait_ok(dd);
+  int rc2 = xfer_wait_ok(gz);
+  if (rc1 != 0 || rc2 != 0)
+    return -1;
+  struct stat st;
+  if (stat(tmp, &st) != 0)
+    return -1;
+  *size_out = (long long)st.st_size;
+  return 0;
+}
+
+static int xfer_fb_info(unsigned *xres, unsigned *yres, unsigned *stride,
+                        unsigned *pages, unsigned *bpp,
+                        unsigned long long *page_size) {
+  int fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return -1;
+  struct fb_fix_screeninfo fix;
+  struct fb_var_screeninfo var;
+  int ok = ioctl(fd, FBIOGET_FSCREENINFO, &fix) == 0 &&
+           ioctl(fd, FBIOGET_VSCREENINFO, &var) == 0;
+  close(fd);
+  if (!ok || !var.yres || !fix.line_length)
+    return -1;
+  unsigned pg = 1;
+  if (var.yres_virtual > var.yres && var.yres_virtual % var.yres == 0)
+    pg = var.yres_virtual / var.yres;
+  /* Some fbdev bindings leave yres_virtual == yres while smem_len
+   * covers all flips (observed: 5760 virtual via sysfs, smem 3x). */
+  unsigned long long page_bytes = (unsigned long long)fix.line_length * var.yres;
+  if (page_bytes && fix.smem_len % page_bytes == 0 &&
+      fix.smem_len / page_bytes > pg)
+    pg = (unsigned)(fix.smem_len / page_bytes);
+  *xres = var.xres;
+  *yres = var.yres;
+  *stride = fix.line_length;
+  *pages = pg;
+  *bpp = var.bits_per_pixel;
+  *page_size = (unsigned long long)fix.line_length * var.yres;
+  return 0;
+}
+
+static int xfer_stream_file(int fd, const char *path) {
+  int in = open(path, O_RDONLY | O_CLOEXEC);
+  if (in < 0)
+    return -1;
+  char buf[65536];
+  int rc = 0;
+  for (;;) {
+    ssize_t n = read(in, buf, sizeof(buf));
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      rc = -1;
+      break;
+    }
+    if (n == 0)
+      break;
+    if (xfer_write_all(fd, buf, (size_t)n) != 0) {
+      rc = -1;
+      break;
+    }
+  }
+  close(in);
+  return rc;
+}
+
+/* Read exactly n bytes from fd into the open out fd. 0 ok, -1 error. */
+static int xfer_read_exact_to(int fd, int out, unsigned long long n) {
+  char buf[65536];
+  while (n > 0) {
+    size_t want = n > sizeof(buf) ? sizeof(buf) : (size_t)n;
+    ssize_t r = read(fd, buf, want);
+    if (r < 0) {
+      if (errno == EINTR)
+        continue;
+      return -1;
+    }
+    if (r == 0)
+      return -1;
+    if (xfer_write_all(out, buf, (size_t)r) != 0)
+      return -1;
+    n -= (unsigned long long)r;
+  }
+  return 0;
+}
+
+static void xfer_err(int fd, const char *msg) {
+  char buf[128];
+  snprintf(buf, sizeof(buf), "ERR %s\n", msg);
+  (void)xfer_write_all(fd, buf, strlen(buf));
+}
+
+int bare_xfer_main(void) {
+  signal(SIGCHLD, SIG_DFL);
+  bare_read_cmdline();
+  if (bare_cmdline_int("goldfish_bare.acm", 1) == 0)
+    return 0;
+  (void)bare_acm_console_init();
+  const char *tmp = "/tmp/goldfish/.xfer.gz";
+  const char *tmpput = "/tmp/goldfish/.xfer-put.gz";
+  for (;;) {
+    int fd = xfer_open_tty("/dev/ttyGS1");
+    if (fd < 0) {
+      sleep(1);
+      continue;
+    }
+    bare_log("xfer: ttyGS1 open");
+    int dead = 0;
+    while (!dead) {
+      char line[256];
+      if (xfer_read_line(fd, line, sizeof(line)) < 0)
+        break;
+      if (line[0] == '\0')
+        continue;
+      if (strcmp(line, "PING") == 0) {
+        dead = xfer_write_all(fd, "PONG goldfish-xfer-1\n", 21) != 0;
+      } else if (strcmp(line, "FBINFO") == 0) {
+        unsigned x, y, stride, pages, bpp;
+        unsigned long long psize;
+        char reply[96];
+        if (xfer_fb_info(&x, &y, &stride, &pages, &bpp, &psize) == 0)
+          snprintf(reply, sizeof(reply), "OK %u %u %u %u %u\n", x, y, stride, pages, bpp);
+        else
+          snprintf(reply, sizeof(reply), "ERR fbinfo failed\n");
+        dead = xfer_write_all(fd, reply, strlen(reply)) != 0;
+      } else if (strncmp(line, "FB ", 3) == 0) {
+        unsigned x, y, stride, pages, bpp;
+        unsigned long long psize;
+        long page = strtol(line + 3, NULL, 10);
+        if (xfer_fb_info(&x, &y, &stride, &pages, &bpp, &psize) != 0 || page < 0 ||
+            (unsigned)page >= pages) {
+          xfer_err(fd, "bad fb page");
+        } else {
+          long long gzsize = 0;
+          char hdr[64];
+          if (xfer_gzip_fb((unsigned long long)page * psize, psize, tmp, &gzsize) != 0) {
+            xfer_err(fd, "fb capture failed");
+          } else {
+            snprintf(hdr, sizeof(hdr), "OKGZ %lld\n", gzsize);
+            if (xfer_write_all(fd, hdr, strlen(hdr)) != 0 ||
+                xfer_stream_file(fd, tmp) != 0)
+              dead = 1;
+          }
+          unlink(tmp);
+        }
+      } else if (strncmp(line, "GET ", 4) == 0) {
+        const char *path = line + 4;
+        struct stat st;
+        if (!xfer_path_ok(path) || stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+          xfer_err(fd, "bad path");
+        } else {
+          long long gzsize = 0;
+          char hdr[64];
+          if (xfer_gzip_path(path, tmp, &gzsize) != 0) {
+            xfer_err(fd, "gzip failed");
+          } else {
+            snprintf(hdr, sizeof(hdr), "OKGZ %lld\n", gzsize);
+            if (xfer_write_all(fd, hdr, strlen(hdr)) != 0 ||
+                xfer_stream_file(fd, tmp) != 0)
+              dead = 1;
+          }
+          unlink(tmp);
+        }
+      } else if (strncmp(line, "PUT ", 4) == 0 || strncmp(line, "PUTGZ ", 6) == 0) {
+        int gz = line[3] == 'G';
+        char *save = NULL;
+        char *cmd = strtok_r(line, " ", &save);
+        char *path = strtok_r(NULL, " ", &save);
+        char *nstr = strtok_r(NULL, " ", &save);
+        unsigned long long n = nstr ? strtoull(nstr, NULL, 10) : 0;
+        (void)cmd;
+        if (!xfer_path_ok(path) || !nstr || n > (128ull << 20)) {
+          xfer_err(fd, "bad put args");
+          continue;
+        }
+        const char *dest = gz ? tmpput : path;
+        int out = open(dest, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (out < 0 || xfer_read_exact_to(fd, out, n) != 0) {
+          if (out >= 0)
+            close(out);
+          xfer_err(fd, "put write failed");
+          unlink(dest);
+          continue;
+        }
+        close(out);
+        if (!gz) {
+          dead = xfer_write_all(fd, "OK\n", 3) != 0;
+        } else {
+          int dfd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+          int ok = 0;
+          if (dfd >= 0) {
+            pid_t pid = fork();
+            if (pid == 0) {
+              dup2(dfd, STDOUT_FILENO);
+              execl("/bin/busybox", "gunzip", "-c", tmpput, (char *)NULL);
+              _exit(127);
+            }
+            ok = pid > 0 && xfer_wait_ok(pid) == 0;
+            close(dfd);
+          }
+          unlink(tmpput);
+          if (!ok)
+            xfer_err(fd, "putgz gunzip failed");
+          else
+            dead = xfer_write_all(fd, "OK\n", 3) != 0;
+        }
+      } else {
+        xfer_err(fd, "unknown command");
+      }
+    }
+    bare_log("xfer: ttyGS1 closed");
+    close(fd);
+  }
+  return 0;
+}
+
+/* --- ACM log endpoint (/dev/ttyGS2) ---------------------------------------
+ * Mirrors /dev/kmsg to a dedicated ACM tty so kernel logs are available
+ * even without the UART adapter.  Writes drop bytes when the host is
+ * not reading (non-blocking tty); the endpoint reopens on errors. */
+int bare_acmlog_main(void) {
+  signal(SIGCHLD, SIG_DFL);
+  bare_read_cmdline();
+  if (bare_cmdline_int("goldfish_bare.acm", 1) == 0)
+    return 0;
+  (void)bare_acm_console_init();
+  for (;;) {
+    int tfd = open("/dev/ttyGS2", O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+    if (tfd < 0) {
+      sleep(1);
+      continue;
+    }
+    struct termios tio;
+    if (tcgetattr(tfd, &tio) == 0) {
+      cfmakeraw(&tio);
+      tio.c_cflag |= (CLOCAL | CREAD | CS8);
+      tcsetattr(tfd, TCSANOW, &tio);
+    }
+    int kfd = open("/dev/kmsg", O_RDONLY | O_CLOEXEC);
+    if (kfd < 0) {
+      close(tfd);
+      sleep(1);
+      continue;
+    }
+    bare_log("acmlog: ttyGS2 open, mirroring kmsg");
+    int dead = 0;
+    while (!dead) {
+      struct pollfd pfd = {.fd = kfd, .events = POLLIN};
+      int pr = poll(&pfd, 1, 1000);
+      if (pr < 0) {
+        if (errno == EINTR)
+          continue;
+        dead = 1;
+        break;
+      }
+      if (pr == 0)
+        continue;
+      if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        dead = 1;
+        break;
+      }
+      char buf[8192];
+      ssize_t n = read(kfd, buf, sizeof(buf));
+      if (n < 0) {
+        if (errno == EINTR || errno == EAGAIN)
+          continue;
+        dead = 1;
+        break;
+      }
+      if (n == 0)
+        continue;
+      size_t off = 0;
+      while (!dead && off < (size_t)n) {
+        ssize_t w = write(tfd, buf + off, (size_t)n - off);
+        if (w < 0) {
+          if (errno == EINTR)
+            continue;
+          if (errno == EAGAIN || errno == EWOULDBLOCK)
+            break; /* host not reading: drop the rest */
+          dead = 1;
+          break;
+        }
+        off += (size_t)w;
+      }
+    }
+    close(kfd);
+    close(tfd);
   }
   return 0;
 }
@@ -1891,7 +2346,25 @@ int bare_init_setup(void) {
    * so the supervisor can waitpid()/respawn them; restored below. */
   signal(SIGCHLD, SIG_DFL);
   bare_shell_spawn_one(0); /* uart */
-  bare_shell_spawn_one(1); /* acm */
+  bare_shell_spawn_one(1); /* acm (ttyGS0) */
+  pid_t xf = fork();
+  if (xf == 0) {
+    bare_xfer_main();
+    _exit(127);
+  } else if (xf < 0) {
+    bare_log("xfer fork failed: %s", strerror(errno));
+  } else {
+    bare_log("xfer servant forked (pid %d)", (int)xf);
+  }
+  pid_t lg = fork();
+  if (lg == 0) {
+    bare_acmlog_main();
+    _exit(127);
+  } else if (lg < 0) {
+    bare_log("acmlog fork failed: %s", strerror(errno));
+  } else {
+    bare_log("acmlog servant forked (pid %d)", (int)lg);
+  }
   signal(SIGCHLD, SIG_IGN);
 #else
   bare_log("serial shell disabled (release build)");
