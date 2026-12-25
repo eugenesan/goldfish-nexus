@@ -47,6 +47,16 @@ done
 
 gf_kernel_resolve_tree || exit 1
 
+# Reproducible kernel build inputs: fixed timestamp from the kernel
+# commit, fixed user/host, C locale (KBUILD_BUILD_TIMESTAMP ends up in
+# UTS_VERSION and the logical image hash).
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$KERNEL_TREE" log -1 --format=%ct 2>/dev/null || date +%s)}"
+export SOURCE_DATE_EPOCH LC_ALL=C
+KBUILD_BUILD_TIMESTAMP="${KBUILD_BUILD_TIMESTAMP:-$(date -u -d "@$SOURCE_DATE_EPOCH" '+%a %b %d %H:%M:%S UTC %Y' 2>/dev/null || echo "@$SOURCE_DATE_EPOCH")}"
+KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-goldfish}"
+KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-goldfish}"
+export KBUILD_BUILD_TIMESTAMP KBUILD_BUILD_USER KBUILD_BUILD_HOST
+
 OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare-$VARIANT}"
 if [ "$VARIANT" = "dev" ]; then
     CFG="$ROOT/components/nexus5/kernel-configs/7.3-dev.config"
@@ -97,6 +107,25 @@ if [ -n "$banned" ]; then
     done <<< "$banned"
     exit 1
 fi
+
+# Required wipe/memory-safety options: olddefconfig silently drops unknown
+# or unavailable symbols, so verify them explicitly (a branch without the
+# wipe code must not build a "release" image that believes it wipes).
+[ -f "$KERNEL_TREE/arch/arm/mach-qcom/wipe.c" ] || {
+    echo "build-kernel: $KERNEL_TREE has no arch/arm/mach-qcom/wipe.c (RAM wipe code missing)" >&2
+    exit 1; }
+grep -q "qcom_wipe_poweroff" "$KERNEL_TREE/arch/arm/mach-qcom/wipe.c" || {
+    echo "build-kernel: wipe.c lacks qcom_wipe_poweroff" >&2
+    exit 1; }
+required=(CONFIG_QCOM_RAM_WIPE CONFIG_INIT_ON_FREE_DEFAULT_ON CONFIG_INIT_ON_ALLOC_DEFAULT_ON)
+if [ "$VARIANT" = "release" ]; then
+    required+=(CONFIG_QCOM_RAM_WIPE_ON_POWEROFF CONFIG_PANIC_ON_OOPS)
+fi
+for sym in "${required[@]}"; do
+    grep -qx "$sym=y" "$OUT/.config" || {
+        echo "build-kernel: required kernel option $sym is not enabled in $OUT/.config" >&2
+        exit 1; }
+done
 
 if [ "$CONFIG_ONLY" = "1" ]; then
     echo "kernel(7.3-$VARIANT): config only -> $OUT/.config"

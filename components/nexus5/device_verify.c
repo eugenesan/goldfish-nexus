@@ -241,69 +241,158 @@ static void dv_log(const char *fmt, ...) {
   }
 }
 
-/* GPT lookup by partition name.  The on-device aboot partition is a
- * raw LK segment image -- the BOOTLDR! container exists only in the
- * factory bootloader-*.img file -- so content probing cannot find
- * it.  The GPT (header at LBA1, entries at the header's LBA) is the
- * authoritative name->range map on hammerhead.  Sizes are 512-byte
- * LBAs.  Returns 0 and fills first/last LBA on match. */
-static int gpt_find(const char *want, uint64_t *first_lba,
-                    uint64_t *last_lba) {
-  uint8_t hdr[512];
-  uint64_t entries_lba, num_entries;
-  uint32_t entry_size;
-  int fd;
-  int rc = -1;
+/* --- GPT validation ---------------------------------------------------
+ * The bootloader (LK) verifies the GPT header/entry checksums and falls
+ * back to the backup table when the primary is bad.  The verifier must use
+ * exactly the same rule: validate CRC32 of both headers and entry arrays,
+ * require primary/backup entries identical and unique names, and fail
+ * closed ("Partition table inconsistent") on any mismatch.  Otherwise an
+ * attacker could corrupt the primary checksum and point the backup table's
+ * recovery entry at another image while the primary-referenced hash still
+ * matches the manifest. */
+#define GPT_MAX_TABLE (16 * 1024)
+static uint8_t gpt_entries_primary[GPT_MAX_TABLE];
+static uint8_t gpt_entries_backup[GPT_MAX_TABLE];
 
-  fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
-  if (fd < 0)
+static uint32_t dv_crc32(const uint8_t *p, size_t len) {
+  uint32_t crc = 0xffffffffu;
+  while (len--) {
+    crc ^= *p++;
+    for (int i = 0; i < 8; i++)
+      crc = (crc >> 1) ^ (0xedb88320u & (uint32_t)-(int32_t)(crc & 1));
+  }
+  return ~crc;
+}
+
+static uint32_t get32le(const uint8_t *p);
+static uint64_t get64le(const uint8_t *p) {
+  uint64_t v;
+  memcpy(&v, p, sizeof(v));
+  return v;
+}
+
+typedef struct {
+  uint64_t disk_sz;
+  uint64_t entries_lba, bentries_lba;
+  uint32_t num, esz, bnum, besz;
+  uint8_t phdr[512], bhdr[512];
+} gpt_info_t;
+
+static int gpt_entry_valid(const uint8_t *e, uint32_t esz, uint64_t disk_sectors) {
+  if (esz < 128 || esz > 4096)
+    return 0;
+  int zero = 1;
+  for (int b = 0; b < 16; b++)
+    if (e[b]) { zero = 0; break; }
+  if (zero)
+    return 1; /* unused entry */
+  uint64_t first = get64le(e + 32), last = get64le(e + 40);
+  return first <= last && last < disk_sectors;
+}
+
+static int gpt_load_info(int fd, gpt_info_t *gi) {
+  uint8_t bh[512];
+  memset(gi, 0, sizeof(*gi));
+  if (ioctl(fd, BLKGETSIZE64, &gi->disk_sz) != 0 || gi->disk_sz < 34 * 512ULL)
     return -1;
   if (lseek(fd, 512, SEEK_SET) < 0 ||
-      read(fd, hdr, sizeof(hdr)) != (ssize_t)sizeof(hdr) ||
-      memcmp(hdr, "EFI PART", 8) != 0)
-    goto done;
-  entries_lba = 0;
-  memcpy(&entries_lba, hdr + 72, 8);
-  /* num_entries and entry_size are both uint32 (offsets 80, 84);
-   * reading num as uint64 merged the size into the high word and
-   * failed the sanity bound -- every GPT lookup silently fell
-   * back to hardcoded partition numbers. */
-  num_entries = 0;
-  memcpy(&num_entries, hdr + 80, 4);
-  memcpy(&entry_size, hdr + 84, 4);
-  if (!entries_lba || !num_entries || entry_size < 128 ||
-      entry_size > 4096 || num_entries > 1024)
-    goto done;
+      read(fd, gi->phdr, sizeof(gi->phdr)) != (ssize_t)sizeof(gi->phdr) ||
+      memcmp(gi->phdr, "EFI PART", 8) != 0)
+    return -1;
+  if (lseek(fd, (off_t)(gi->disk_sz - 512), SEEK_SET) < 0 ||
+      read(fd, gi->bhdr, sizeof(gi->bhdr)) != (ssize_t)sizeof(gi->bhdr) ||
+      memcmp(gi->bhdr, "EFI PART", 8) != 0)
+    return -1;
+  /* Validate header CRCs (header size from off 12; 92 bytes standard). */
+  for (int which = 0; which < 2; which++) {
+    uint8_t *hdr = which == 0 ? gi->phdr : gi->bhdr;
+    uint32_t hsz = get32le(hdr + 12);
+    uint32_t hcrc = get32le(hdr + 16);
+    if (hsz < 92 || hsz > 512)
+      return -1;
+    uint8_t tmp[512];
+    memcpy(tmp, hdr, hsz);
+    memset(tmp + 16, 0, 4);
+    if (dv_crc32(tmp, hsz) != hcrc)
+      return -1;
+  }
+  gi->entries_lba = get64le(gi->phdr + 72);
+  gi->num = get32le(gi->phdr + 80);
+  gi->esz = get32le(gi->phdr + 84);
+  gi->bentries_lba = get64le(gi->bhdr + 72);
+  gi->bnum = get32le(gi->bhdr + 80);
+  gi->besz = get32le(gi->bhdr + 84);
+  if (!gi->entries_lba || !gi->bentries_lba || !gi->num || !gi->bnum ||
+      gi->num != gi->bnum || gi->esz != gi->besz || gi->num > 1024 ||
+      gi->esz < 128 || gi->esz > 4096)
+    return -1;
+  uint64_t total = (uint64_t)gi->num * gi->esz;
+  if (total > GPT_MAX_TABLE)
+    return -1;
+  if (lseek(fd, (off_t)(gi->entries_lba * 512), SEEK_SET) < 0 ||
+      read(fd, gpt_entries_primary, total) != (ssize_t)total)
+    return -1;
+  if (lseek(fd, (off_t)(gi->bentries_lba * 512), SEEK_SET) < 0 ||
+      read(fd, gpt_entries_backup, total) != (ssize_t)total)
+    return -1;
+  if (dv_crc32(gpt_entries_primary, total) != get32le(gi->phdr + 88) ||
+      dv_crc32(gpt_entries_backup, total) != get32le(gi->bhdr + 88))
+    return -1;
+  if (memcmp(gpt_entries_primary, gpt_entries_backup, total) != 0)
+    return -1;
+  uint64_t sectors = gi->disk_sz / 512;
+  for (uint32_t i = 0; i < gi->num; i++) {
+    const uint8_t *e = gpt_entries_primary + i * gi->esz;
+    if (!gpt_entry_valid(e, gi->esz, sectors))
+      return -1;
+    int unused = 1;
+    for (int b = 0; b < 16; b++)
+      if (e[b]) { unused = 0; break; }
+    if (unused)
+      continue;
+    for (uint32_t j = 0; j < i; j++) {
+      const uint8_t *o = gpt_entries_primary + j * gi->esz;
+      int o_unused = 1;
+      for (int b = 0; b < 16; b++)
+        if (o[b]) { o_unused = 0; break; }
+      if (o_unused)
+        continue;
+      if (memcmp(e + 56, o + 56, 72) == 0)
+        return -1; /* duplicate partition name */
+    }
+  }
+  return 0;
+}
 
-  for (uint64_t i = 0; i < num_entries; i++) {
-    uint8_t ent[256];
-    char name[37];
-    size_t ni = 0;
-    int match;
-
-    if (lseek(fd, (off_t)(entries_lba * 512 + i * entry_size),
-              SEEK_SET) < 0 ||
-        read(fd, ent, entry_size < sizeof(ent) ? entry_size
-                                                : sizeof(ent)) <= 0)
-      break;
-    /* Skip unused entries (zero type GUID). */
+/* GPT lookup by partition name (validated against backup + checksums). */
+static int gpt_find(const char *want, uint64_t *first_lba,
+                    uint64_t *last_lba) {
+  gpt_info_t gi;
+  int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
+  int rc = -1;
+  if (fd < 0)
+    return -1;
+  if (gpt_load_info(fd, &gi) != 0)
+    goto done;
+  for (uint32_t i = 0; i < gi.num; i++) {
+    const uint8_t *ent = gpt_entries_primary + i * gi.esz;
     int zero = 1;
     for (int b = 0; b < 16; b++)
-      if (ent[b])
-        zero = 0;
+      if (ent[b]) { zero = 0; break; }
     if (zero)
       continue;
-    memset(name, 0, sizeof(name));
+    char name[37];
+    size_t ni = 0;
     for (int u = 0; u < 36; u++) {
       uint16_t c = ent[56 + 2 * u] | (ent[56 + 2 * u + 1] << 8);
       if (!c)
         break;
       name[ni++] = c < 128 ? (char)c : '?';
     }
-    match = strcmp(name, want) == 0;
-    if (match) {
-      memcpy(first_lba, ent + 32, 8);
-      memcpy(last_lba, ent + 40, 8);
+    name[ni] = '\0';
+    if (strcmp(name, want) == 0) {
+      *first_lba = get64le(ent + 32);
+      *last_lba = get64le(ent + 40);
       rc = 0;
       break;
     }
@@ -385,62 +474,30 @@ done:
   return rc;
 }
 
-/* Hash the full GPT: primary header + entry array and backup header +
- * backup entry array (located from the backup header's own
- * partition_entry_lba).  A changed partition map or backup copy must
- * change the fingerprint; the old primary-header-only assumption
- * missed the backup. */
+/* Hash the full GPT (validated): primary header + entries and backup
+ * header + entries.  Refuses an inconsistent table rather than hashing
+ * something the bootloader would not use. */
 static int measure_gpt(uint8_t out[32]) {
-  uint8_t hdr[512], bhdr[512];
-  uint64_t disk_sz = 0, entries_lba = 0, bentries_lba = 0;
-  uint32_t num = 0, esz = 0, bnum = 0, besz = 0;
+  gpt_info_t gi;
   dv_sha256_ctx ctx;
   int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
-  int ok = 1;
-
   if (fd < 0)
     return -1;
-  if (ioctl(fd, BLKGETSIZE64, &disk_sz) != 0 || disk_sz < 34 * 512ULL)
-    ok = 0;
-  if (ok && (lseek(fd, 512, SEEK_SET) < 0 ||
-             read(fd, hdr, sizeof(hdr)) != (ssize_t)sizeof(hdr) ||
-             memcmp(hdr, "EFI PART", 8) != 0))
-    ok = 0;
-  if (ok) {
-    memcpy(&entries_lba, hdr + 72, 8);
-    memcpy(&num, hdr + 80, 4);
-    memcpy(&esz, hdr + 84, 4);
-    if (!entries_lba || !num || num > 1024 || esz < 128 || esz > 4096)
-      ok = 0;
-  }
-  if (ok && (lseek(fd, (off_t)(disk_sz - 512), SEEK_SET) < 0 ||
-             read(fd, bhdr, sizeof(bhdr)) != (ssize_t)sizeof(bhdr) ||
-             memcmp(bhdr, "EFI PART", 8) != 0))
-    ok = 0;
-  if (ok) {
-    memcpy(&bentries_lba, bhdr + 72, 8);
-    memcpy(&bnum, bhdr + 80, 4);
-    memcpy(&besz, bhdr + 84, 4);
-    if (!bentries_lba || !bnum || bnum > 1024 || besz < 128 ||
-        besz > 4096)
-      ok = 0;
-  }
-  dv_sha256_init(&ctx);
-  if (ok && hash_region_fd(&ctx, fd, 512, sizeof(hdr)) == 0 &&
-      hash_region_fd(&ctx, fd, entries_lba * 512,
-                     (uint64_t)num * esz) == 0 &&
-      hash_region_fd(&ctx, fd, disk_sz - 512, sizeof(bhdr)) == 0 &&
-      hash_region_fd(&ctx, fd, bentries_lba * 512,
-                     (uint64_t)bnum * besz) == 0) {
-    dv_sha256_finish(&ctx, out);
-  } else {
-    memset(out, 0, 32);
-    ok = 0;
-  }
+  int rc = gpt_load_info(fd, &gi);
   close(fd);
-  if (!ok)
-    dv_log("gpt measurement incomplete");
-  return ok ? 0 : -1;
+  if (rc != 0) {
+    memset(out, 0, 32);
+    dv_log("gpt inconsistent (CRC/backup/name check failed)");
+    return -1;
+  }
+  uint64_t total = (uint64_t)gi.num * gi.esz;
+  dv_sha256_init(&ctx);
+  dv_sha256_update(&ctx, gi.phdr, sizeof(gi.phdr));
+  dv_sha256_update(&ctx, gpt_entries_primary, (size_t)total);
+  dv_sha256_update(&ctx, gi.bhdr, sizeof(gi.bhdr));
+  dv_sha256_update(&ctx, gpt_entries_backup, (size_t)total);
+  dv_sha256_finish(&ctx, out);
+  return 0;
 }
 
 /* Aggregate hash over the bootloader-chain partitions (all small
@@ -553,8 +610,10 @@ static int measure_inner(device_verify_result_t *r) {
         }
       }
     }
-    if (!have_boot)
+    if (!have_boot) {
       memset(r->boot_logical_sha, 0, sizeof(r->boot_logical_sha));
+      ok = 0;
+    }
 
     {
       int have_rec = gpt_bootimg_hashes("recovery",
@@ -565,8 +624,10 @@ static int measure_inner(device_verify_result_t *r) {
       if (!have_rec &&
           bootimg_hashes(DEV_RECOVERY_ALT, r->recovery_logical_sha) == 0)
         have_rec = 1;
-      if (!have_rec)
+      if (!have_rec) {
         memset(r->recovery_logical_sha, 0, sizeof(r->recovery_logical_sha));
+        ok = 0;
+      }
     }
   }
 
@@ -588,7 +649,7 @@ int device_verify_light_fingerprint(uint8_t global_sha[32],
   if (!global_sha || !recovery_sha)
     return -1;
   memset(&tmp, 0, sizeof(tmp));
-  if (measure_inner(&tmp) != 0)
+  if (measure_inner(&tmp) != 0 || !tmp.ok)
     return -1;
   memcpy(global_sha, tmp.global_sha, 32);
   memcpy(recovery_sha, tmp.recovery_logical_sha, 32);

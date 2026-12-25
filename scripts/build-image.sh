@@ -60,6 +60,8 @@ else
     export BARE_AUTOSTART="${BARE_AUTOSTART:-1}"
 fi
 
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
+export SOURCE_DATE_EPOCH LC_ALL=C
 PUBLISH_NAME="bare-$VARIANT"
 KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$GOLDFISH_NEXUS_BUILD/ko-bare-$VARIANT}"
 GOLDFISH_BIN="$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT"
@@ -160,7 +162,7 @@ if [ "${BARE_BUSYBOX:-1}" = "1" ]; then
     fi
 fi
 
-"$WORK/gen_init_cpio" "$LIST" | gzip -9 > "$WORK/ramdisk.cpio.gz"
+"$WORK/gen_init_cpio" -t "$SOURCE_DATE_EPOCH" "$LIST" | gzip -9n > "$WORK/ramdisk.cpio.gz"
 
 BARE_EXTRA_CMDLINE=""
 [ "${BARE_AUTOSTART:-0}" = "1" ] && BARE_EXTRA_CMDLINE="goldfish_bare.autostart=1"
@@ -190,26 +192,43 @@ git_rev() {
     fi
     echo "$rev"
 }
-{
-    echo "image: $(basename "$OUT")"
-    echo "kernel: 7.3 (qcom-msm8974-7.3.y-wipe)"
-    echo "variant: $VARIANT"
-    echo "outer_commit: $(git_rev "$ROOT")"
-    echo "goldfish_commit: $(git_rev "$ROOT/goldfish")"
-    echo "kernel_commit: $(git_rev "${KERNEL_TREE:-$ROOT/../linux}")"
-    if [ "$VARIANT" = "dev" ]; then
-        echo "kernel_config: 7.3-dev.config"
-    else
-        echo "kernel_config: 7.3.config"
-    fi
-    echo "sha256: $(sha256sum "$OUT" | cut -d" " -f1)"
-    printf "pack_args:"
-    for _arg in "${PACK_ARGS[@]}"; do
-        printf " '%s'" "$_arg"
-    done
-    printf "\n"
-    python3 "$ROOT/scripts/image-fingerprint.py" "$OUT"
-} > "$MANIFEST"
+if [ "$CLEAN" = "1" ]; then
+    tc_gcc="$(${CROSS:-arm-linux-gnueabihf-}gcc --version 2>/dev/null | head -1 || true)"
+    tc_ld="$(${CROSS:-arm-linux-gnueabihf-}ld --version 2>/dev/null | head -1 || true)"
+    tc_make="$(make --version 2>/dev/null | head -1 || true)"
+    tc_py="$(python3 --version 2>&1 || true)"
+    tc_id="$(printf '%s\n%s\n%s\n%s\n' "$tc_gcc" "$tc_ld" "$tc_make" "$tc_py" | sha256sum | cut -d' ' -f1 | cut -c1-16)"
+    {
+        echo "image: $(basename "$OUT")"
+        echo "kernel: 7.3 (qcom-msm8974-7.3.y-wipe)"
+        echo "variant: $VARIANT"
+        echo "outer_commit: $(git_rev "$ROOT")"
+        echo "goldfish_commit: $(git_rev "$ROOT/goldfish")"
+        echo "kernel_commit: $(git_rev "${KERNEL_TREE:-$ROOT/../linux}")"
+        if [ "$VARIANT" = "dev" ]; then
+            echo "kernel_config: 7.3-dev.config"
+        else
+            echo "kernel_config: 7.3.config"
+        fi
+        echo "source_date_epoch: $SOURCE_DATE_EPOCH"
+        echo "toolchain_id: $tc_id"
+        echo "toolchain_gcc: $tc_gcc"
+        echo "toolchain_ld: $tc_ld"
+        echo "toolchain_make: $tc_make"
+        echo "toolchain_python: $tc_py"
+        echo "sha256: $(sha256sum "$OUT" | cut -d" " -f1)"
+        printf "pack_args:"
+        for _arg in "${PACK_ARGS[@]}"; do
+            printf " '%s'" "$_arg"
+        done
+        printf "\n"
+        python3 "$ROOT/scripts/image-fingerprint.py" "$OUT"
+    } > "$MANIFEST"
+    echo "manifest: $MANIFEST (clean build)"
+else
+    rm -f "$MANIFEST"
+    echo "manifest: skipped (only --clean builds produce a manifest)"
+fi
 python3 "$ROOT/scripts/image-fingerprint.py" "$OUT"
 
 publish_image() {
@@ -234,6 +253,8 @@ publish_image() {
             cp -f "$src_manifest" "$dest_manifest"
             echo "publish: artifacts/goldfish-nexus-${name}.img.manifest"
         fi
+    else
+        rm -f "$dest_manifest"
     fi
 }
 

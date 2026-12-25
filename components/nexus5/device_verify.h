@@ -7,8 +7,11 @@
  * included because goldfish-nexus keeps no persistent app files.
  * This is tamper-evidence, not verification: on an unlocked
  * bootloader nothing on the device can prove the measurement code
- * itself is the code the user thinks it is.  The value is that a
- * swapped firmware must still produce the expected hashes to pass.
+ * itself is the code the user thinks it is; a swapped firmware can
+ * display any value.  A runtime match proves nothing -- the trusted
+ * check is booting a known dev image from the host (fastboot boot) and
+ * comparing the full SHA-256 values against the published manifest.
+ * Measurement fails closed when any partition or GPT validation fails.
  *
  * All functions are blocking and read-only; call them on a worker
  * task.  Weak symbols: targets without this platform component
