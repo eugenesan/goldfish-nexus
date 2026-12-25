@@ -69,11 +69,11 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   the first review are in.  G10/G15/G16 closed 2026-12-25: simulator
   worker threads with fault-injecting mock card (replay/swap/cancel e2e)
   plus GPT failure host tests; SHA-256 startup self-test and `--selftest
-  sha` pass on-device for mbedTLS/PSA/fallback; kernel wipe validates
-  primary+backup GPT for `misc` and gates the completion blink on sampled
-  post-wipe verification; G16 then simplified further by ignoring the BCB
-  entirely: release builds perform no flash writes and the kernel `misc`
-  GPT-lookup/clear was removed (dev-shell BCB helpers remain dev-only).
+  sha` pass on-device for mbedTLS/PSA/fallback; kernel wipe gates the
+  completion blink on sampled post-wipe verification; G16 is closed by
+  ignoring the BCB entirely: release builds perform no flash writes and the
+  boot-hygiene BCB clears plus kernel `misc` GPT-lookup/clear were removed
+  (dev-shell BCB helpers remain dev-only).
   Remaining open: signed manifests / independent reproducibility result
   (G14).  Reproducible release builds verified 2026-12-25 after the ignore-BCB
   cleanup: two clean builds -> identical image sha256 (`43f73c40…`) and
