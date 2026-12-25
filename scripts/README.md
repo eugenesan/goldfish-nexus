@@ -6,10 +6,10 @@
 | `build-deps.sh` | Verify/fetch pinned archives (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`, mbedTLS 3.6.7) into `artifacts/downloads/` and extract/build under `artifacts/deps/`. `--only lvgl|libwally|mbedtls|host|arm`, `--clean` (never deletes downloads). |
 | `setup-pio.sh` | Create the hash-pinned PlatformIO venv from `scripts/setup-pio.requirements` under `artifacts/deps/pio-venv`. Called automatically by wrappers if no `pio` is found. |
 | `build-sim.sh` | Build host simulator into `artifacts/build/pio/sim/program`; fetches deps/create venv as needed. `--clean`; `--pcsc` also links the PC/SC SeedKeeper backend (real CCID reader, select at runtime with `GOLDFISH_NFC_PCSC=1`; default is the in-memory virtual card). |
-| `run-sim.sh` | Run simulator: default X11 window; `--shots [DIR]` deterministic headless screenshots (201 frames, default `artifacts/build/sim-shots`); `--control` headless `SIM_CONTROL=1` stdin driver. |
-| `run-tests.sh` | Run the SeedKeeper C tests plus the PlatformIO host unit suites (16 suites, 182 test cases). |
+| `run-sim.sh` | Run simulator: default X11 window; `--shots [DIR]` deterministic headless screenshots (223 frames, default `artifacts/build/sim-shots`); `--control` headless `SIM_CONTROL=1` stdin driver. |
+| `run-tests.sh` | Run the SeedKeeper and Nexus 5 (GPT verify / SHA-256 backends) C tests plus the PlatformIO host unit suites (16 suites, 182 Unity test cases). |
 | `setup-e2e.sh` | Create e2e pytest venv from `firmware/e2e/requirements.txt`; prints python path. |
-| `run-e2e.sh` | Run the e2e suite (123 tests, including Nexus UI/SeedKeeper/unified features) against the project out-of-tree sim binary. |
+| `run-e2e.sh` | Run the e2e suite (129 tests, including Nexus UI/SeedKeeper/unified and worker/fault-injection security regressions) against the project out-of-tree sim binary. |
 | `setup-upstream.sh` | Initialize/update the `goldfish/` submodule: blobless single-branch clone of fork `eugenesan/goldfish` into `.git/modules/goldfish`, sparse checkout (`firmware/` only), `upstream` fetch-only remote (getAlby). Idempotent; the fork gitlink must be pushed before fresh clones can fetch it. Do not use `--recurse-submodules`. |
 | `build-kernel.sh` | Build the hammerhead Linux 7.3 kernel from shared `KERNEL_TREE` (`../linux`, branch `qcom-msm8974-7.3.y-wipe`); `--release` (default) uses `7.3.config`, `--dev` uses `7.3-dev.config` (no poweroff-wipe); enforces `all.banlist`; produces `zImage-dtb` under `artifacts/build/ko-bare-<variant>/`. |
 | `build-busybox.sh` | Cross-build static ARM busybox 1.36.1 from the SHA-256-pinned archive in `artifacts/downloads/` (`*_FORCE=1`, `--clean`). Used by the bare dev initramfs only (release ships no busybox). |

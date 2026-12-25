@@ -85,10 +85,10 @@ git clone <this-repo> && cd goldfish-nexus
 bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless; NOT --recurse-submodules)
 bash scripts/build-deps.sh          # verify/fetch pinned archives into the checkout
 bash scripts/build-sim.sh           # build simulator -> /tmp/goldfish-nexus/artifacts/build/pio/sim/program
-bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (201 PPMs)
-bash scripts/run-tests.sh           # 182 host unit tests (SeedKeeper C + pio test -e test)
+bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (223 PPMs)
+bash scripts/run-tests.sh           # 182 Unity tests + SeedKeeper/nexus5 host suites
 PYTHON=$(bash scripts/setup-e2e.sh) \
-  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e tests against the project sim
+  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 129 e2e tests against the project sim
 
 # Nexus 5 (shared ../linux kernel tree; dev image via fastboot boot, never flash boot)
 bash scripts/build-image.sh --dev

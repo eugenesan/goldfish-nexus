@@ -207,7 +207,7 @@ what remains accepted risk.
    pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
    mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used; verified 2026-12-25 by
    two consecutive `--clean --release` builds producing byte-identical images
-   (`ae695580…`) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
+   (`7da69d46…`, logical words `crouch crumble frost knock`) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
    still depends on a trusted source/independent channel.  Compare full
@@ -319,7 +319,7 @@ what remains accepted risk.
 | 2.3 HMAC key file regeneration | N/A — no file-backed key. |
 | 3.1 Card entropy mixing | Accepted trust in the card (project invariant: no local RNG; SeedKeeper new uses card generator). Documented. |
 | 3.2 Unlocked-bootloader RAM dumper | Accepted residual; documented above with Vol-Down/fastboot/EDL/physical caveats. |
-| 4.x BCB/partition/format edge cases | BCB wipe handling removed with `/data` handling (stateless); device_verify uses GPT names with safe fallbacks; no mkfs/e2fs use; cross-checked. |
+| 4.x BCB/partition/format edge cases | BCB wipe handling removed with `/data` handling (stateless); device_verify and kernel wipe use validated GPT names (kernel `misc` from primary+backup GPT with CRC); no mkfs/e2fs use; cross-checked. |
 
 ## 5.1 2026-12-25 external review disposition
 
@@ -341,7 +341,11 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   warning; `PANIC_ON_OOPS`, panic notifier marks RAM + warm restarts
   recovery, `PANIC_TIMEOUT=1` fallback; power-off immediate independent of
   fingerprint worker; preempt-safe marker write; bare_init resolves `misc`
-  via validated GPT.
+  via validated GPT; kernel `wipe.c` parses/CRC-validates primary and
+  backup GPT (identical entries) to find `misc` for BCB clear, and runs
+  sampled post-wipe verification (`wipe_check_free_ranges` +
+  `wipe_check_cma_area`, retry once) whose result gates the completion
+  blink (fail logs and blinks no LED; sampled, not exhaustive).
 - **G6 (release kernel):** USB/HID/gadget, serial SysRq, BPF/kprobes/user
   namespaces/io_uring/PCI/ATA/NBD/Binder and network protocol families off;
   `INIT_STACK_ALL_ZERO=y`.
@@ -353,17 +357,36 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
 - **G13:** transport reactivate hook; header arrays 128; only Masterseed
   secrets offered for load; no label-scan deletion of user secrets.
 - **G14:** manifest only on `--clean` builds; toolchain identity/versions +
-  `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs.
-- **Open:** startup SHA-256 self-test (G15), target/sim worker regression
-  harness with fault-injecting mock card (G10), signed manifests (G14),
-  kernel-side misc GPT lookup (G16).
+  `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs; two clean
+  release builds after the G16 kernel update verified byte-identical
+  2026-12-25 (`7da69d46…`, logical words `crouch crumble frost knock`).
+- **G15:** startup SHA-256 self-test in `main_goldfish.cpp` (refuses to
+  start on mismatch); dev `--selftest sha` passes on the Nexus 5 for
+  legacy mbedTLS one-shot/streaming, PSA one-shot/streaming, and the plain
+  `crypto_utils` fallback (2026-12-25).  `device_verify.c` and
+  `seedkeeper.c` both use the verified mbedTLS implementation; the old
+  wrong-digest comments were a caller stack/seek bug, now documented and
+  covered by the host backend test + on-device self-test.
+- **G10:** simulator builds run the pthread workers
+  (`GOLDFISH_NEXUS_WORKERS=1`) against the fault-injecting mock card
+  (`mock_delay`, `mock_drop_after_login`, `mock_drop_next`, `mock_swap`,
+  `mock_replay`, `mock_stats`); e2e regressions cover replay (no PIN sent),
+  swap after login on load/save/delete (card B untouched, same-card retry),
+  cancel during delayed operations (no partial state, PIN still accepted).
+  `device_verify` accepts a test disk path and host tests cover bad header
+  CRC, primary/backup mismatch, duplicate names, missing recovery, and
+  missing chain partitions (all fail closed).
+- **Open:** signed manifests / independent reproduction result (G14),
+  release delivery test to `recovery`.
 
 ## 6. Open items / audit notes
 
 - External audit still needs to cover upstream Goldfish core parsers and
   third-party crypto/QR libraries (not fuzzed here), kernel drivers/camera
   stack, and the hardware attack surface.
-- No reproducible build yet; release trust is manifest/hash based.
+- Reproducible release builds are verified locally on two clean builds
+  (`7da69d46…` for the 2026-12-25 G16 image); independent reproduction and
+  signed manifests remain open; release trust is manifest/hash based.
 - PlatformIO/toolchain dependency pinning and screenshot/test reproducibility
   remain build-process hardenings.
 - Unified sighash chain separation is a specification question upstream.

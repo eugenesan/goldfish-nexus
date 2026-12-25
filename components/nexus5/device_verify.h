@@ -61,6 +61,10 @@ typedef struct {
  * -1 on hard failure. */
 int device_verify_measure(device_verify_result_t *out);
 
+/* Host-test hook: override the whole-disk image path (default
+ * /dev/mmcblk0).  Pass NULL to restore the default. */
+void device_verify_set_disk_path(const char *path);
+
 /* Light fingerprint for the power-off confirmation page: the same
  * whole-device fingerprint as the full measure (domain || gpt ||
  * aboot || bootloader-chain || boot || recovery || unlocked), plus

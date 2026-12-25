@@ -12,9 +12,9 @@ live in the checkout's `artifacts/downloads/` (see `artifacts/README.md`,
 bash scripts/build-deps.sh        # pinned LVGL/libwally/mbedTLS/busybox
 bash scripts/build-sim.sh         # -> $GOLDFISH_NEXUS_TMP/artifacts/build/pio/sim/program
 bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
-bash scripts/run-sim.sh --shots   # 201 deterministic PPM frames
-bash scripts/run-tests.sh         # SeedKeeper C tests + 182 PlatformIO unit tests
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e
+bash scripts/run-sim.sh --shots   # 223 deterministic PPM frames
+bash scripts/run-tests.sh         # 182 Unity tests + SeedKeeper/nexus5 host suites
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 129 e2e
 ```
 
 The simulator's SeedKeeper card is virtual by default: an in-memory
@@ -55,7 +55,7 @@ a flashed image against its published manifest (full SHA-256; see
 earlycon) and the release kernel disables DEVMEM/DEVPORT/DEBUG_FS with
 usercopy/slab/dmesg hardening; the dev kernel keeps dev interfaces.
 Dev images include the bare serial shell, busybox, `--selftest`
-(`vectors`, `cam`, `sk <PIN>`), `/tmp/goldfish/ui_cmd` FIFO hooks
+(`sha`, `vectors`, `cam`, `sk <PIN>`), `/tmp/goldfish/ui_cmd` FIFO hooks
 (`goto`, `screen`, `short`, `long`, `scanstats`, `preview`, SeedKeeper
 flow commands) and a three-endpoint ACM gadget (shell / transfer /
 log; see `scripts/dev/README.md`).  The dev kernel is the no-wipe

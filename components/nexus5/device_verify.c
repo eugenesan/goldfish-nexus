@@ -23,30 +23,29 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
-#include <psa/crypto.h>
+#include <mbedtls/sha256.h>
 
-/* SHA-256 via PSA.  The legacy mbedtls_sha256_* streaming entry
- * points in the ARM library build compute wrong digests (verified
- * on-device: "abc" -> 47503433... instead of ba7816bf..., while the
- * PSA driver is correct), so this file uses PSA hash operations
- * throughout, behind these thin wrappers with the old call shapes. */
-typedef psa_hash_operation_t dv_sha256_ctx;
+/* SHA-256 via mbedTLS, the same one-shot implementation SeedKeeper uses.
+ * The earlier report of wrong legacy mbedtls_sha256_* streaming digests on
+ * ARM was traced to a caller stack/seek bug (see hash_region_fd below); the
+ * on-device `--selftest sha` passes for mbedTLS one-shot/streaming, PSA, and
+ * the plain crypto_utils fallback (verified 2026-12-25). */
+typedef mbedtls_sha256_context dv_sha256_ctx;
 
 static void dv_sha256_init(dv_sha256_ctx *ctx) {
-  *ctx = (psa_hash_operation_t)PSA_HASH_OPERATION_INIT;
-  /* psa_hash_update requires a prior setup (unlike the legacy API). */
-  (void)psa_hash_setup(ctx, PSA_ALG_SHA_256);
+  mbedtls_sha256_init(ctx);
+  (void)mbedtls_sha256_starts(ctx, 0);
 }
 
 static int dv_sha256_update(dv_sha256_ctx *ctx, const uint8_t *data,
                             size_t len) {
-  return psa_hash_update(ctx, data, len) == PSA_SUCCESS ? 0 : -1;
+  return mbedtls_sha256_update(ctx, data, len) == 0 ? 0 : -1;
 }
 
 static int dv_sha256_finish(dv_sha256_ctx *ctx, uint8_t out[32]) {
-  size_t olen = 0;
-  int rc = psa_hash_finish(ctx, out, 32, &olen);
-  return (rc == PSA_SUCCESS && olen == 32) ? 0 : -1;
+  int rc = mbedtls_sha256_finish(ctx, out);
+  mbedtls_sha256_free(ctx);
+  return rc == 0 ? 0 : -1;
 }
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,6 +74,15 @@ static int dv_sha256_finish(dv_sha256_ctx *ctx, uint8_t out[32]) {
  * (power-off fingerprint, Analyze page); a 16 KiB stack buffer here
  * overflowed them and corrupted the digests. */
 #define HASH_BUFSZ 4096
+
+/* Whole-disk device path.  The default is the Nexus 5 eMMC; host tests can
+ * point it at a synthetic image file before calling device_verify_measure().
+ * Fallback partition paths below are left untouched (absent on host). */
+static const char *dv_disk_path = "/dev/mmcblk0";
+
+void device_verify_set_disk_path(const char *path) {
+  dv_disk_path = (path && path[0]) ? path : "/dev/mmcblk0";
+}
 
 static int hash_region_fd(dv_sha256_ctx *ctx, int fd, uint64_t off,
                           uint64_t len) {
@@ -293,7 +301,13 @@ static int gpt_entry_valid(const uint8_t *e, uint32_t esz, uint64_t disk_sectors
 static int gpt_load_info(int fd, gpt_info_t *gi) {
   uint8_t bh[512];
   memset(gi, 0, sizeof(*gi));
-  if (ioctl(fd, BLKGETSIZE64, &gi->disk_sz) != 0 || gi->disk_sz < 34 * 512ULL)
+  if (ioctl(fd, BLKGETSIZE64, &gi->disk_sz) != 0) {
+    struct stat st;
+    if (fstat(fd, &st) != 0 || st.st_size <= 0)
+      return -1;
+    gi->disk_sz = (uint64_t)st.st_size;
+  }
+  if (gi->disk_sz < 34 * 512ULL)
     return -1;
   if (lseek(fd, 512, SEEK_SET) < 0 ||
       read(fd, gi->phdr, sizeof(gi->phdr)) != (ssize_t)sizeof(gi->phdr) ||
@@ -368,7 +382,7 @@ static int gpt_load_info(int fd, gpt_info_t *gi) {
 static int gpt_find(const char *want, uint64_t *first_lba,
                     uint64_t *last_lba) {
   gpt_info_t gi;
-  int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
+  int fd = open(dv_disk_path, O_RDONLY | O_CLOEXEC);
   int rc = -1;
   if (fd < 0)
     return -1;
@@ -411,7 +425,7 @@ static int hash_gpt_part(const char *name, uint8_t out[32]) {
 
   if (gpt_find(name, &first, &last) != 0 || last < first)
     return -1;
-  fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
+  fd = open(dv_disk_path, O_RDONLY | O_CLOEXEC);
   if (fd < 0)
     return -1;
   dv_sha256_init(&ctx);
@@ -437,7 +451,7 @@ static int gpt_bootimg_hashes(const char *name, uint8_t logical[32]) {
   (void)last;
   if (gpt_find(name, &first, &last) != 0)
     return -1;
-  fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
+  fd = open(dv_disk_path, O_RDONLY | O_CLOEXEC);
   if (fd < 0)
     return -1;
   if (lseek(fd, (off_t)(first * 512), SEEK_SET) < 0 ||
@@ -480,7 +494,7 @@ done:
 static int measure_gpt(uint8_t out[32]) {
   gpt_info_t gi;
   dv_sha256_ctx ctx;
-  int fd = open("/dev/mmcblk0", O_RDONLY | O_CLOEXEC);
+  int fd = open(dv_disk_path, O_RDONLY | O_CLOEXEC);
   if (fd < 0)
     return -1;
   int rc = gpt_load_info(fd, &gi);
@@ -582,9 +596,6 @@ static int measure_inner(device_verify_result_t *r) {
 
   if (!r)
     return -1;
-  /* PSA core must be up before hash ops (idempotent; kern startup
-   * normally already initialised it). */
-  (void)psa_crypto_init();
   memset(r, 0, sizeof(*r));
   r->unlocked = -1;
 

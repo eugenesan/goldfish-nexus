@@ -70,7 +70,46 @@ typedef struct {
   uint32_t resp_counter;
 } mock_card_t;
 
-static mock_card_t card;
+static mock_card_t cards[2];
+static int active_card;
+#define card (cards[active_card])
+
+/* Fault injection for the e2e worker/cancel/swap/replay tests. */
+static void mock_init(void);
+static int mock_delay_ms;
+static int mock_drop_after_login;
+static int mock_swap_on_drop;
+static int mock_login_seen;
+static int mock_drop_done;
+static int mock_replay_on;
+static int mock_drop_next_armed;
+static int mock_drop_next_swap;
+static int mock_replay_have;
+static uint8_t mock_replay_buf[512];
+static size_t mock_replay_len;
+static int mock_pin_sent[2];
+static int mock_saves[2];
+static int mock_deletes[2];
+
+void kern_nfc_mock_delay(int ms) { mock_delay_ms = ms; }
+void kern_nfc_mock_drop_after_login(int swap) {
+  mock_drop_after_login = 1;
+  mock_swap_on_drop = swap != 0;
+  mock_login_seen = 0;
+  mock_drop_done = 0;
+}
+void kern_nfc_mock_swap(int idx) { active_card = idx ? 1 : 0; mock_init(); }
+void kern_nfc_mock_replay(int on) { mock_replay_on = on != 0 ? 1 : 0; }
+void kern_nfc_mock_drop_next(int swap) {
+  mock_drop_next_armed = 1;
+  mock_drop_next_swap = swap != 0;
+}
+void kern_nfc_mock_stats(int which, int *pin_sent, int *saves, int *deletes) {
+  int w = which ? 1 : 0;
+  if (pin_sent) *pin_sent = mock_pin_sent[w];
+  if (saves) *saves = mock_saves[w];
+  if (deletes) *deletes = mock_deletes[w];
+}
 
 static void put_sw(uint8_t *sw1, uint8_t *sw2, uint16_t sw) {
   *sw1 = (uint8_t)(sw >> 8);
@@ -194,10 +233,15 @@ static int valid_priv(const uint8_t priv[32]) {
 }
 
 /* Fixed test authentikey (deterministic across mock sessions). */
-static const uint8_t auth_priv[32] = {
+static const uint8_t auth_priv_a[32] = {
     0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb,
     0xcc, 0xdd, 0xee, 0xff, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd,
     0xef, 0x02, 0x24, 0x46, 0x68, 0x8a, 0xac, 0xce, 0xe0, 0x42};
+static const uint8_t auth_priv_b[32] = {
+    0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb,
+    0xcc, 0xdd, 0xee, 0xff, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd,
+    0xef, 0x02, 0x24, 0x46, 0x68, 0x8a, 0xac, 0xce, 0xe0, 0x43};
+#define auth_priv (active_card ? auth_priv_b : auth_priv_a)
 
 static void mock_init(void) {
   if (card.initialised)
@@ -235,41 +279,21 @@ static void mock_init(void) {
 }
 
 void kern_nfc_mock_reset(void) {
-  char saved_pin[SEEDKEEPER_PIN_MAX + 1];
-  int had = card.initialised != 0;
-  if (had)
-    memcpy(saved_pin, card.pin, sizeof(saved_pin));
-  memset(&card, 0, sizeof(card));
-  if (had) {
-    card.initialised = 1;
-    memcpy(card.pin, saved_pin, sizeof(saved_pin));
-    /* Re-create the preloaded secret without re-reading the env: clear the
-     * pin choice only by calling mock_init after memset. */
-    uint8_t entropy[16] = {0};
-    static const uint8_t vector_seed[64] = {
-        0x5e, 0xb0, 0x0b, 0xbd, 0xdc, 0xf0, 0x69, 0x08, 0x48, 0x89, 0xa8,
-        0xab, 0x91, 0x55, 0x56, 0x81, 0x65, 0xf5, 0xc4, 0x53, 0xcc, 0xb8,
-        0x5e, 0x70, 0x81, 0x1a, 0xae, 0xd6, 0xf6, 0xda, 0x5f, 0xc1, 0x9a,
-        0x5a, 0xc4, 0x0b, 0x38, 0x9c, 0xd3, 0x70, 0xd0, 0x86, 0x20, 0x6d,
-        0xec, 0x8a, 0xa6, 0xc4, 0x3d, 0xae, 0xa6, 0x69, 0x0f, 0x20, 0xad,
-        0x3d, 0x8d, 0x48, 0xb2, 0xd2, 0xce, 0x9e, 0x38, 0xe4};
-    mock_secret_t *s = &card.secrets[0];
-    s->id = 1;
-    s->type = SEEDKEEPER_TYPE_MASTERSEED;
-    s->subtype = SEEDKEEPER_SUBTYPE_BIP39;
-    s->export_rights = SEEDKEEPER_EXPORT_PLAINTEXT_ALLOWED;
-    snprintf(s->label, sizeof(s->label), "Sim seed");
-    size_t payload_len = 0;
-    seedkeeper_pack_bip39(vector_seed, sizeof(vector_seed), entropy,
-                          sizeof(entropy), "", s->data, sizeof(s->data),
-                          &payload_len);
-    s->len = payload_len;
-    card.count = 1;
-    card.next_id = 2;
-    card.pin_tries = 5;
-    return;
-  }
-  memset(&card, 0, sizeof(card));
+  memset(cards, 0, sizeof(cards));
+  active_card = 0;
+  mock_delay_ms = 0;
+  mock_drop_after_login = 0;
+  mock_swap_on_drop = 0;
+  mock_login_seen = 0;
+  mock_drop_done = 0;
+  mock_replay_on = 0;
+  mock_drop_next_armed = 0;
+  mock_drop_next_swap = 0;
+  mock_replay_have = 0;
+  mock_replay_len = 0;
+  memset(mock_pin_sent, 0, sizeof(mock_pin_sent));
+  memset(mock_saves, 0, sizeof(mock_saves));
+  memset(mock_deletes, 0, sizeof(mock_deletes));
   mock_init();
 }
 
@@ -378,6 +402,9 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
     if (strlen(card.pin) == len && memcmp(data, card.pin, len) == 0) {
       card.pin_valid = 1;
       card.pin_tries = 5;
+      mock_pin_sent[active_card ? 1 : 0]++;
+      if (mock_drop_after_login)
+        mock_login_seen = 1;
     } else {
       card.pin_valid = 0;
       card.pin_tries--;
@@ -564,6 +591,7 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
       memcpy(s->data, card.import_data, card.import_len);
       s->len = card.import_len;
       card.import_open = 0;
+      mock_saves[active_card ? 1 : 0]++;
       if (cap < 6)
         break;
       resp[0] = (uint8_t)(s->id >> 8);
@@ -666,6 +694,7 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
         memmove(&card.secrets[i], &card.secrets[i + 1],
                 sizeof(mock_secret_t) * (size_t)(card.count - i - 1));
         card.count--;
+        mock_deletes[active_card ? 1 : 0]++;
         return 0;
       }
     }
@@ -936,9 +965,20 @@ static size_t mock_apdu(const uint8_t *apdu, size_t apdu_len, uint8_t *resp,
   if (cls == 0x00 && ins == 0xA4) {
     out = applet_command(ins, p1, p2, data, lc, resp, cap, &sw);
   } else if (cls == SEEDKEEPER_CLA && ins == 0x81) {
-    out = sc_init(data, lc, resp, cap);
-    if (!out)
-      sw = 0x9CFF;
+    if (mock_replay_on && mock_replay_have && mock_replay_len <= cap) {
+      memcpy(resp, mock_replay_buf, mock_replay_len);
+      out = mock_replay_len;
+      card.secure_ready = 0;
+    } else {
+      out = sc_init(data, lc, resp, cap);
+      if (!out)
+        sw = 0x9CFF;
+      else if (!mock_replay_on && out <= sizeof(mock_replay_buf)) {
+        memcpy(mock_replay_buf, resp, out);
+        mock_replay_len = out;
+        mock_replay_have = 1;
+      }
+    }
   } else if (cls == SEEDKEEPER_CLA && ins == 0x82) {
     out = sc_process(data, lc, resp, cap, &sw);
   } else if (cls == SEEDKEEPER_CLA) {
@@ -978,6 +1018,28 @@ static int mock_transmit(kern_nfc_t *r, const uint8_t *apdu, size_t apdu_len,
   (void)r;
   if (!resp || !resp_len)
     return -1;
+  if (mock_delay_ms > 0)
+    usleep((useconds_t)mock_delay_ms * 1000);
+  if (mock_drop_next_armed) {
+    mock_drop_next_armed = 0;
+    if (mock_drop_next_swap) {
+      mock_drop_next_swap = 0;
+      active_card = 1;
+      mock_init();
+    }
+    return -1;
+  }
+  if (mock_login_seen && !mock_drop_done) {
+    mock_login_seen = 0;
+    mock_drop_done = 1;
+    mock_drop_after_login = 0;
+    if (mock_swap_on_drop) {
+      mock_swap_on_drop = 0;
+      active_card = 1;
+      mock_init();
+    }
+    return -1;
+  }
   size_t n = mock_apdu(apdu, apdu_len, resp, *resp_len, sw1, sw2);
   *resp_len = n;
   return 0;

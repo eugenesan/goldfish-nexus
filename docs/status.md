@@ -14,7 +14,7 @@ are in `archive/`.
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-bare-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-bare-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
-| host baseline | 182 unit tests, 123 e2e tests, 201 deterministic screenshot frames |
+| host baseline | 182 Unity unit tests + SeedKeeper/nexus5 host suites, 129 e2e tests, 223 deterministic screenshot frames |
 
 ## What works
 
@@ -49,11 +49,12 @@ are in `archive/`.
 bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless)
 bash scripts/build-deps.sh
 bash scripts/build-sim.sh
-bash scripts/run-tests.sh                    # 182 unit tests
-bash scripts/run-sim.sh --shots              # 201 deterministic frames
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 123 e2e
+bash scripts/run-tests.sh                    # 182 Unity + SeedKeeper/nexus5 host tests
+bash scripts/run-sim.sh --shots              # 223 deterministic frames
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 129 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
+/init --selftest sha                         # SHA-256 mbedTLS/PSA/fallback vectors
 /init --selftest vectors                     # 166 unified vectors on device
 /init --selftest cam                         # camera smoke test
 ```
@@ -65,12 +66,16 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   but accepted for now; mild gray-font fringing on hardware).
 - External security audit (see `security.md` and
   `docs/archive/security-review-2026-12-25.md`); High/Medium fixes from
-  the first review are in, remaining open: startup SHA-256 self-test (G15),
-  target/sim worker regression harness with fault-injecting mock card
-  (G10), signed manifests / independent reproducibility result (G14),
-  kernel-side misc GPT lookup (G16).  Reproducible release builds
-  verified 2026-12-25: two clean builds -> identical image sha256
-  (`ae695580…`) and logical hash/words (`trigger goose rail wrestle`).
+  the first review are in.  G10/G15/G16 closed 2026-12-25: simulator
+  worker threads with fault-injecting mock card (replay/swap/cancel e2e)
+  plus GPT failure host tests; SHA-256 startup self-test and `--selftest
+  sha` pass on-device for mbedTLS/PSA/fallback; kernel wipe validates
+  primary+backup GPT for `misc` and gates the completion blink on sampled
+  post-wipe verification.  Remaining open: signed manifests / independent
+  reproducibility result (G14).  Reproducible release builds verified
+  2026-12-25 after the G16 kernel update: two clean builds -> identical
+  image sha256 (`7da69d46…`) and logical hash/words
+  (`crouch crumble frost knock`).
   Release delivery test: flash a
   release image to `recovery` and boot it as delivered (only when told;
   dev flow remains `fastboot boot`).

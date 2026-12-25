@@ -757,6 +757,7 @@ static int seedkeeper_command_ok(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
  * is wrapped in 0x82, so only a card that actually completed ECDH with
  * this phone's fresh ephemeral key can produce a decryptable reply, and
  * its self-signature must recover the authentikey established at 0x81. */
+#if SEEDKEEPER_SECURE_CHANNEL
 int seedkeeper_verify_authentikey_live(kern_seedkeeper_t *sk) {
   uint8_t resp[128];
   size_t resp_len = sizeof(resp);
@@ -823,6 +824,12 @@ int seedkeeper_verify_authentikey_live(kern_seedkeeper_t *sk) {
   sk_scrub(resp, sizeof(resp));
   return rc == 0 ? SEEDKEEPER_OK : SEEDKEEPER_ERR_FINGERPRINT;
 }
+#else
+int seedkeeper_verify_authentikey_live(kern_seedkeeper_t *sk) {
+  (void)sk;
+  return SEEDKEEPER_ERR_DOWNGRADE;
+}
+#endif
 
 /* --- small helpers ------------------------------------------------------ */
 

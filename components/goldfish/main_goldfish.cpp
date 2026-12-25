@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <mbedtls/sha256.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -216,6 +217,18 @@ static void wipe_arm(void) {
   }
 }
 
+static bool sha256_startup_selftest(void) {
+  static const unsigned char want[32] = {
+      0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+      0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+      0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+      0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad};
+  unsigned char got[32];
+  if (mbedtls_sha256((const unsigned char *)"abc", 3, got, 0) != 0)
+    return false;
+  return memcmp(got, want, sizeof(got)) == 0;
+}
+
 int main(int argc, char **argv) {
 #ifdef KERN_CAMERA_IN_PROCESS
   if (argc > 1 && strcmp(argv[1], "--camd") == 0)
@@ -237,6 +250,16 @@ int main(int argc, char **argv) {
     (void)bare_supervisor_start();
   }
 #endif
+  if (!sha256_startup_selftest()) {
+    int k = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+    if (k >= 0) {
+      const char *m = "<2>goldfish: SHA-256 self-test FAILED; refusing to start\n";
+      ssize_t noz = write(k, m, strlen(m));
+      (void)noz;
+      close(k);
+    }
+    return 1;
+  }
   wipe_arm();
   mkdir("/tmp/goldfish", 0700);
 #ifdef GOLDFISH_BARE_SHELL

@@ -24,6 +24,12 @@ extern const kern_nfc_reader_ops_t kern_nfc_mock_ops;
 /* Restore the initial card state (preloaded seed, PIN tries, empties the
  * rest).  Safe to call from host tests and startup. */
 void kern_nfc_mock_reset(void);
+void kern_nfc_mock_delay(int ms);
+void kern_nfc_mock_drop_after_login(int swap);
+void kern_nfc_mock_swap(int which);
+void kern_nfc_mock_replay(int on);
+void kern_nfc_mock_drop_next(int swap);
+void kern_nfc_mock_stats(int which, int *pin_sent, int *saves, int *deletes);
 #endif
 
 #endif

@@ -73,8 +73,8 @@ in `camera.md`; historical reports in `archive/`.
   `run-e2e.sh`, `run-sim.sh --shots`).  Generated output only under
   `GOLDFISH_NEXUS_TMP/artifacts/{build,deps,tests}`; SHA-256-pinned
   downloads in the checkout's `artifacts/downloads/`.  Host baseline
-  (see `status.md`): 182 unit tests, 123 e2e tests, 201 screenshot
-  frames.
+  (see `status.md`): 182 Unity unit tests plus SeedKeeper/nexus5 host
+  suites, 129 e2e tests, 223 screenshot frames.
 
 ## Upstream snapshot
 
@@ -141,7 +141,7 @@ All deviations are small and marked with `goldfish-nexus` comments:
 | `goldfish/firmware/platformio.ini` | `lib_deps` uses `symlink://lib/wally` and `symlink://${sysenv.GOLDFISH_NEXUS_LVGL_DIR}` instead of GitHub URLs/git fetch | Self-contained hash-pinned dependency cache via `scripts/build-deps.sh`; requires `scripts/env.sh` environment (wrappers provide it). |
 | `goldfish/firmware/lib/wally/build.py` | Reads `GOLDFISH_NEXUS_LIBWALLY_DIR`, falling back to upstream `.pio/libdeps` path | Builds libwally from the extracted pinned archive. |
 | `goldfish/firmware/version.py` | Writes `version.h` to `GOLDFISH_NEXUS_VERSION_HEADER` and appends its directory to `CPPPATH` when set; upstream path fallback | Keeps generated headers out of the source checkout. |
-| `goldfish/firmware/src/sim/main.cpp` | Added `platform_power_off()` (prints `[sim] power off`, exits); `run_shots()` sets `fake_clock = true` | Sim power-off hook; deterministic scripted screenshots (201 frames, bit-identical across runs). |
+| `goldfish/firmware/src/sim/main.cpp` | Added `platform_power_off()` (prints `[sim] power off`, exits); `run_shots()` sets `fake_clock = true` | Sim power-off hook; deterministic scripted screenshots (223 frames, bit-identical across runs). |
 | `goldfish/firmware/src/app/ui.h` | Declared `platform_power_off()` hook | Shared declaration; implemented by sim and target (`ui_wipe_and_power_off()` calls it). |
 | `goldfish/firmware/src/app/card_backend.h`, `src/sim/card_backend_sim.cpp` | Early mock card backend (since removed) | Superseded by the real SeedKeeper C stack (`seedkeeper_card.*`) with its own simulator virtual-card backend; see deviations below. |
 | `goldfish/firmware/e2e/device.py`, `goldfish/firmware/e2e/conftest.py` | `GOLDFISH_NEXUS_SIM_BINARY` override, skip upstream `pio run` when set | Runs upstream e2e against the project out-of-tree sim build. |
@@ -178,8 +178,8 @@ goldfish-nexus deviations are listed here.
 |---|---|---|
 | `components/nfc/{CMakeLists.txt,Kconfig,nfc_bcm2079x.c,nfc_nci.c,nfc_nci_internal.h,nfc_pcsc.c,README.md}` | Copied verbatim | Nexus 5 BCM2079x transport, NCI/ISO-DEP protocol, PC/SC host backend |
 | `components/nfc/{nfc.c,nfc.h,nfc_backend.h}` | `nfc.h`/`nfc_backend.h` wrapped in `extern "C"`; `nfc.c` adds `KERN_NFC_BACKEND_MOCK` default backend with optional PC/SC when `GOLDFISH_NFC_PCSC=1`; `nfc_backend.h` declares `kern_nfc_mock_ops` | Simulator virtual card default; PC/SC live host test via env; C++ UI links C ABI |
-| `components/nfc/{nfc_mock.c,nfc_mock.h,esp_log.h}` | New/borrowed simulator-only mock card backend and logging stub (not in kern-nexus) | Deterministic headless SeedKeeper UI/sim tests (PIN default `123456`, zero-entropy 12-word seed) |
-| `components/seedkeeper/{seedkeeper.c,seedkeeper.h,seedkeeper_transport.h,CMakeLists.txt,README.md,test/test_seedkeeper*.c}` | `seedkeeper.c` copied verbatim; headers wrapped in `extern "C"`; test `Makefile` variables renamed `KERN_NEXUS_*` → `GOLDFISH_NEXUS_*`; secure channel built on by default (`SEEDKEEPER_SECURE_CHANNEL=1`) for sim/device, legacy make tests keep `=0` | C ABI for Goldfish C++ UI; per-project target roots; secure card requirement |
+| `components/nfc/{nfc_mock.c,nfc_mock.h,esp_log.h}` | New/borrowed simulator-only mock card backend and logging stub (not in kern-nexus); two cards (distinct authentikey), fault injection (delay, post-login/next-APDU drop + swap, 0x81 replay, per-card PIN/save/delete counters) | Deterministic headless SeedKeeper UI/sim tests (PIN default `123456`, zero-entropy 12-word seed) and G1/G2/G3 worker regressions |
+| `components/seedkeeper/{seedkeeper.c,seedkeeper.h,seedkeeper_transport.h,CMakeLists.txt,README.md,test/test_seedkeeper*.c}` | `seedkeeper.c` copied verbatim plus secure-channel auth fixes (`0xAD` live check, cancel/scrub); headers wrapped in `extern "C"`; test `Makefile` variables renamed `KERN_NEXUS_*` → `GOLDFISH_NEXUS_*`; secure channel built on by default (`SEEDKEEPER_SECURE_CHANNEL=1`) for sim/device, legacy make tests keep `=0` (live check stubbed) | C ABI for Goldfish C++ UI; per-project target roots; secure card requirement |
 | `components/goldfish/kern_wally.{c,h}` | Copied from `kern/components/libwally-core/kern_wally.c` (plus `main=camd_main`-style local glue lives in CMake) | libwally mbedTLS binding for SeedKeeper SC/PSA SHA-256 |
 | `components/camera/*` | Copied from kern-nexus except: `fw/cpp_firmware_v1_2_0.fw` dropped; `camd.c` quiesce grace window shortened 15 s -> 1 s; 3.4 transport branches kept only where shared source still has them | Linux 7.3 uses the mainline V4L2/CAMSS RAW backend only (no CPP firmware); idle quiesce must stop streaming promptly for power/heat |
 | `components/nexus5/kernel-configs/*` | Only `7.3.config` and `all.banlist` kept; `3.4.config`, `3.4-dev.config`, `6.16.config` removed | goldfish-nexus targets Linux 7.3 only |
@@ -223,9 +223,11 @@ New files in `components/goldfish/`:
   goldfish fastboot/recovery deploy and serial screen/transfer diagnostics
   (`screen-grab.py`, `uart_exec.py`, `uart_capture.py`, `serial-cmd.py`,
   `reboot-fastboot.sh`, `deploy.sh`, `ymodem-transfer.py`).
-- `selftest_goldfish.cpp`: dev-only `--selftest vectors|cam|sk` modes
-  (166 unified vectors on device, camera preview/still/band/QR decode,
-  real NFC SeedKeeper identify/login/info/list/temp generate).
+- `selftest_goldfish.cpp`: dev-only `--selftest sha|vectors|cam|sk` modes
+  (SHA-256 mbedTLS/PSA/fallback vectors, 166 unified vectors, camera
+  preview/still/band/QR decode, real NFC SeedKeeper identify/login/info/
+  list/temp generate); `main_goldfish.cpp` runs a SHA-256("abc") startup
+  self-test and refuses to start on mismatch.
 - `components/goldfish/CMakeLists.txt`: ARM static CMake build (LVGL 9.2.2
   source, libwally amalgamation `f7b0a15`, quirc, mbedTLS ARM, SeedKeeper/NFC
   BCM2079x, camera/camd, Goldfish app, generated `version.h`).
@@ -249,9 +251,12 @@ re-verifies unified digests.
 | `goldfish/firmware/src/app/qrscan.{cpp,h}` | Native-frame decode only (an intermediate resolution pyramid + cadence caps were tried for CPU and reverted: they hurt preview rate/lag).  Target-only native-preview hooks (`platform_camera_preview_*`) | Kern-style native preview + background decode keeps the preview at the camd publish rate independent of quirc; dense QR keeps every sensor pixel |
 | `goldfish/firmware/src/app/ui.cpp` (target scan path) | Background decode worker thread (latest-frame queue + 4-deep payload ring, synchronous fallback), native-preview presentation with LVGL overlay rects, screensaver-idle closes camera pages (short power press too) | Preview/touch stay responsive while a dense code identifies; camera power is bounded by the saver timer instead of the session timeout |
 | `goldfish/firmware/src/app/theme.h`, `components/nexus5/bsp_nexus5.c` | Target logical height 426 (full 1080x1920, 4.5x fit-width, no bars); line-buffered 4.5x flush reuses horizontal expansion across repeated source rows; native camera preview blit inside the flush (overlay rects skipped so LVGL corners/chip stay solid); screensaver cadence 60 ms on target | Native-height UI fast path, kern-style 1:1 camera preview without logical downscale blocks, and lower idle CPU/power |
-| `goldfish/firmware/platformio.ini` | Sim build adds `-I../../components/nexus5` (path for the `goldfish/firmware` layout) | Host weak Analyze Device fallback includes shared header |
+| `goldfish/firmware/platformio.ini` | Sim build adds `-I../../components/nexus5` (path for the `goldfish/firmware` layout), `-DGOLDFISH_NEXUS_WORKERS=1`, `-pthread` | Host weak Analyze Device fallback includes shared header; exercises pthread worker UI paths (power-off/SeedKeeper/Analyze) in the simulator |
+| `goldfish/firmware/src/sim/main.cpp`, `firmware/e2e/test_seedkeeper_security.py` | `SIM_CONTROL` mock fault commands (`mock_delay`, `mock_drop_after_login`, `mock_drop_next`, `mock_swap`, `mock_replay`, `mock_stats`, `mock_reset`); worker-safe scripted shot waits; e2e replay/swap/cancel regressions | G10 target/sim worker regression harness (findings G1/G2/G3) |
+| `components/nexus5/test/`, `scripts/run-tests.sh` | Host GPT fail-closed tests (`device_verify_set_disk_path` test hook, synthetic GPT image) + SHA-256 backend tests; run by `run-tests.sh` | G4/G9/G15 host coverage |
+| `components/nexus5/device_verify.c`, `../linux wipe.c` | `device_verify.c` uses mbedTLS SHA-256 like SeedKeeper (wrong-digest comment corrected); kernel wipe parses/validates primary+backup GPT for `misc` and gates the completion blink on sampled post-wipe verification (retry once, no blink on failure) | G15/G16 fixes |
 | `goldfish/firmware/src/app/psbt_review.{cpp,h}` | Accept 0x21, custom sign/verify branch, `UNIFIED|ALL` review marker | §4.7 |
-| `goldfish/firmware/src/sim/main.cpp` | `power short`/`power long`/`saver` `SIM_CONTROL` commands; `run_shots` extended to 201 deterministic frames (menu/PowerOff/SeedKeeper/unified) | Sim-first verification |
+| `goldfish/firmware/src/sim/main.cpp` | `power short`/`power long`/`saver` `SIM_CONTROL` commands; `run_shots` extended to 223 deterministic frames (menu/PowerOff/SeedKeeper/unified; worker results awaited deterministically, `SIM_CONTROL` mock-card fault commands) | Sim-first verification |
 | `goldfish/firmware/nexus_stack.py`, `platformio.ini`, `lib/wally/config/config.h` | `GOLDFISH_USE_PSA=1`; compile `crypto_utils.c`/`unified_sighash.c`; host libwally config `HAVE_EXPLICIT_BZERO=1` | Unified sighash build; wipe-strength bzero |
 | `goldfish/firmware/test/test_unified_sighash/`, `test/fixtures/unified_sighash_vectors.h`, `test/test_psbt/test_main.cpp` | 166-vector host test + 6 unified PSBT gate/sign/verify cases | §4.7 gate |
 | `goldfish/firmware/e2e/test_nexus_features.py` | New e2e for SeedKeeper flows, letter PIN acceptance and unified sign; legacy e2e updated (`"New / Load seed"`, hamburger/power-off/power button) | §4.9 e2e coverage |
