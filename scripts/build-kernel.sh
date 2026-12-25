@@ -48,7 +48,11 @@ done
 gf_kernel_resolve_tree || exit 1
 
 OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare-$VARIANT}"
-CFG="$ROOT/components/nexus5/kernel-configs/7.3-$VARIANT.config"
+if [ "$VARIANT" = "dev" ]; then
+    CFG="$ROOT/components/nexus5/kernel-configs/7.3-dev.config"
+else
+    CFG="$ROOT/components/nexus5/kernel-configs/7.3.config"
+fi
 
 CROSS="${CROSS:-arm-linux-gnueabihf-}"
 CCACHE_BIN=""
