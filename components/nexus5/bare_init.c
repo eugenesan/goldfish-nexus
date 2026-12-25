@@ -57,6 +57,7 @@ static int supervisor_child;
 
 /* Defined below (outside the GOLDFISH_BARE_SHELL block); used by setup. */
 static pid_t bare_shell_spawn_one(int idx);
+static void bare_led_wipe_pattern(void);
 
 /* Per-transport shell children spawned by PID 1 (uart, acm). */
 static pid_t supervisor_shell_pids[2] = {-1, -1};
@@ -1007,6 +1008,7 @@ static void shell_dispatch(int fd, char *line) {
       shell_print(fd, "reboot failed: %s (goldfish continues)\r\n", strerror(errno));
   } else if (strcmp(cmd, "poweroff") == 0) {
     bare_fb_clear();
+    bare_led_wipe_pattern();
     shell_write_all(fd, "powering off...\r\n");
     sync();
     if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
@@ -2399,6 +2401,36 @@ static pid_t bare_shell_spawn_one(int idx) {
 #endif
 }
 
+/* Fast notification-LED blink while the device powers off (and, on
+ * wipe kernels, through the warm reboot into the wipe boot: the LPG
+ * pattern is autonomous in the PMIC).  200/200 ms so the power-off
+ * rarely lands in the LED-off phase.  Best-effort sysfs writes. */
+static void bare_led_wipe_pattern(void) {
+  static const struct {
+    const char *name;
+    const char *val;
+  } steps[] = {
+      {"multi_intensity", "255 255 255\n"},
+      {"brightness", "255\n"},
+      {"trigger", "timer\n"},
+      {"delay_on", "200\n"},
+      {"delay_off", "200\n"},
+  };
+  int ok = 0;
+  for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+    char path[128];
+    snprintf(path, sizeof(path), "/sys/class/leds/rgb:status/%s", steps[i].name);
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0)
+      continue;
+    ssize_t noz = write(fd, steps[i].val, strlen(steps[i].val));
+    (void)noz;
+    close(fd);
+    ok = 1;
+  }
+  bare_log("wipe led pattern %s", ok ? "set (rgb:status timer 200/200)" : "unavailable");
+}
+
 int bare_supervisor_start(void) {
   if (getpid() != 1)
     return -1;
@@ -2478,6 +2510,7 @@ int bare_supervisor_start(void) {
   sync();
 
   bare_log("supervisor: requesting poweroff (wipe reboot)");
+  bare_led_wipe_pattern();
   for (;;) {
     if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
                 LINUX_REBOOT_CMD_POWER_OFF, NULL) == 0)
