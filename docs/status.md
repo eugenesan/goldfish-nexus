@@ -63,10 +63,14 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
 - Native 1080x1920 UI metrics/fonts: the target currently runs
   the 240x426 logical UI scaled 4.5x to fill the panel (elements large
   but accepted for now; mild gray-font fringing on hardware).
-- External security audit (see `security.md` for the current
-  self-review, limitations and secure-use rules); release delivery test:
-  flash a release image to `recovery` and boot it as delivered (only
-  when told; dev flow remains `fastboot boot`).
+- External security audit (see `security.md` and
+  `docs/archive/security-review-2026-12-25.md`); High/Medium fixes from
+  the first review are in, remaining open: startup SHA-256 self-test (G15),
+  target/sim worker regression harness with fault-injecting mock card
+  (G10), signed manifests / independent reproducibility result (G14),
+  kernel-side misc GPT lookup (G16).  Release delivery test: flash a
+  release image to `recovery` and boot it as delivered (only when told;
+  dev flow remains `fastboot boot`).
 - Real-card UI load/new/save/delete end-to-end on a card with a
   disposable secret (existing card secrets must not be deleted).
 - `.gitmodules` still uses the HTTPS fork URL (both remotes are SSH and

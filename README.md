@@ -46,10 +46,13 @@ for testing and are never flashed to `boot`.
   writes nothing to flash, and there is no PIN or settings storage
   (settings reset on every boot). Powering off wipes memory before
   the device resets. Nothing the signer holds is saved anywhere.
-- No network stack: Wi-Fi, Bluetooth and cellular code are not built;
-  NFC is the only wireless interface, used solely for the SeedKeeper
-  card. No Python runs on the device. All transaction data moves by
-  camera QR codes and the screen.
+- No network connectivity: Wi-Fi, Bluetooth and cellular drivers and
+  network protocol families (IPv4/IPv6/packet/unix sockets) are not built;
+  NFC is the only wireless interface, used solely for the SeedKeeper card.
+  (A minimal kernel NET core remains only because the BCM2079x Kconfig
+  entry lives under `net/nfc/Kconfig`; release also drops USB, HID and
+  serial SysRq.)  No Python runs on the device. All transaction data moves
+  by camera QR codes and the screen.
 - No signer-side RNG for seeds: entropy comes from the user's rolls,
   flips and draws, or from the SeedKeeper card's own generator.
 - Delivery safety: dev images are `fastboot boot`ed only (never

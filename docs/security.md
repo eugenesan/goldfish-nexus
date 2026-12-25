@@ -61,32 +61,53 @@ what remains accepted risk.
   init (`misc` page) and the kernel's own wipe-boot BCB clear.
 - **No network / minimal target:** Wi-Fi, Bluetooth and cellular drivers are
   excluded by the kernel config banlist; the kernel modem loader
-  (`MSM_PIL_MSS_QDSP6V5`) is banned; NFC (BCM2079x) is the only wireless
-  interface.  No Python or MicroPython runs on target.  Release builds have
-  no serial shell, no busybox, no selftests, no ACM endpoints, no UI command
-  hooks; debugfs is not mounted.
+  (`MSM_PIL_MSS_QDSP6V5`) and mainline Q6V5/QSEECOM/WCNSS/APR symbols are
+  banned; NFC (BCM2079x) is the only wireless interface.  Release kernel
+  disables network protocol families (IPv4/IPv6, packet, unix sockets),
+  USB host/gadget/HID, serial SysRq, BPF, kprobes, user namespaces,
+  io_uring, PCI, ATA/SATA/NBD and Android Binder; a minimal `CONFIG_NET`
+  core remains only because the NFC driver's Kconfig entry lives under
+  `net/nfc/Kconfig` (see `hardware.md`).  No Python or MicroPython runs on
+  target.  Release builds have no serial shell, no busybox, no selftests,
+  no ACM endpoints, no UI command hooks; debugfs is not mounted.
 - **RAM handling and wipe:** `mlockall`, non-dumpable process,
   `INIT_ON_FREE` + `INIT_ON_ALLOC`, framebuffer scrub before power-off and
   clear at boot.  The app runs as a child of a small PID 1 supervisor; on
   power-off the child exits (pages zeroed on free), the supervisor kills the
   remaining children, waits a grace period, then requests `POWER_OFF`.  The
-  kernel intercepts it, writes the persistent-RAM wipe marker and warm-
-  reboots into `recovery`; the wipe boot zeroes free RAM and unattached CMA,
-  clears the marker and BCB, programs the PMIC shutdown path, blinks the
-  notification LED (~2.4 s completion signal) and powers off.  The marker is
-  armed by the app at every start, so a panic/watchdog restart that is
-  followed by a signer boot wipes RAM then.  Session timeout in release
+  kernel intercepts it, writes the persistent-RAM wipe marker (with
+  preemption pinned across write/cache-flush) and warm-reboots into
+  `recovery`; the wipe boot zeroes free RAM and unattached CMA, clears the
+  marker and BCB (misc resolved via validated GPT in bare_init), programs the
+  PMIC shutdown path, blinks the notification LED (~2.4 s completion signal)
+  and powers off.  The marker is armed by the app at every start after the
+  Vol+ gate; release shows a permanent "WARNING: RAM wipe unavailable" on
+  Home if arming fails, and the build gate requires wipe/INIT_ON_* options
+  and wipe source.  Confirmed power-off is independent of the fingerprint
+  worker (never waits for/joins the flash scan).  A release-kernel
+  panic/oops marks RAM and restarts warm into the wipe boot (`PANIC_ON_OOPS`,
+  panic notifier; `PANIC_TIMEOUT=1` fallback).  Session timeout in release
   builds defaults to 300 s (wipes and powers off); the screensaver (60 s)
   closes camera pages.
 - **SeedKeeper/NFC:** real SeedKeeper C stack over NFC-A ISO-DEP polling
   only (no listen mode).  Cards without a secure channel are refused;
-  plaintext mode is refused; the card's authentikey is recovered from its
-  handshake signature and pinned for the operation; export signatures are
-  verified; PIN and secret buffers are scrubbed; identification shows 4
-  BIP39 words plus a 16-hex ID and the full SHA-256 fingerprint, with a
-  volatile NEW CARD marker (nothing persisted).  `sk_card_fingerprint_words`
-  and the identify screen are on the card flow only; the PIN is sent only
-  inside the secure channel.
+  plaintext mode is refused.  The handshake's authentikey signature is
+  recovered and proven live by an encrypted EXPORT_AUTHENTIKEY (0xAD)
+  round-trip through the fresh ECDH session (a replayed handshake reply
+  cannot answer it); the first login in a boot shows the card's words/ID/
+  full SHA-256 and requires confirmation before the PIN is sent, and that
+  identified fingerprint is required at login.  Reconnects after a link loss
+  require the same card fingerprint (no PIN/seed/delete to a swapped card);
+  Cancel calls `kern_nfc_cancel`, sets the transport cancel hook, checks
+  cancellation before PIN/write/delete, and card results are applied on the
+  UI thread only if still current (wallet load/new seed moved out of the
+  worker).  Export signatures are verified; PIN copy and secret/SC buffers
+  are scrubbed (compiler-proof); camera frame/crop use anonymous memfds (no
+  /tmp file); card listing supports up to 128 secrets.  Identification shows
+  4 BIP39 words plus a 16-hex ID and full SHA-256 (words are a convenience;
+  compare full SHA-256), with a volatile NEW CARD marker; the PIN is sent
+  only inside the secure channel.  The card remains trusted at the physical
+  level (no pairing enforcement; see §3.5).
 - **Seeds / randomness:** no local RNG is used for seed generation; entropy
   comes from physical dice rolls, coin flips, drawn/typed words, or the
   SeedKeeper card's generator (card-new).  Crypto session randomness comes
@@ -98,22 +119,31 @@ what remains accepted risk.
   accepted only for segwit-v0 ECDSA inputs, with script code derived from
   the descriptor claim (not from PSBT-supplied scripts); review shows
   `UNIFIED|ALL`; the 166-vector table gates the implementation.
-- **Device verification (About → Analyze Device):** computes logical
-  boot/recovery hashes, hashes of the bootloader chain (`sbl1`, `sbl1b`,
-  `rpm`, `rpmb`, `tz`, `tzb`, `sdi`, `aboot`, `abootb`, `laf`), the full GPT
-  (primary + backup headers/entries), and the lock flag; the whole-device
-  fingerprint (domain v2) combines those with boot/recovery logical hashes.
-  Power-off shows 4 fingerprint words (~44 bits); the full hashes are on
-  the Analyze page.  The page states fingerprints are reference-only and
-  that validation requires freshly flashed or `fastboot boot`ed firmware.
+- **Device verification (About → Analyze Device):** validates GPT strictly
+  (CRC32 of both headers and entry arrays, primary/backup entries identical,
+  unique names, in-range entries) and computes logical boot/recovery hashes,
+  bootloader-chain hashes (`sbl1`, `sbl1b`, `rpm`, `rpmb`, `tz`, `tzb`,
+  `sdi`, `aboot`, `abootb`, `laf`), full GPT hashes and the lock flag.  The
+  whole-device fingerprint (domain v2) combines GPT, aboot, bootloader
+  chain, boot/recovery and lock.  The page shows only **Device fingerprint**
+  and **Recovery (logical)** with full SHA-256 (four words are convenience
+  only); any read/hash/GPT failure shows "Measurement incomplete" and no
+  fingerprints (power-off shows "Measurement incomplete" instead of words).
+  The page states fingerprints are reference-only and validation requires
+  freshly flashed or `fastboot boot`ed firmware.
 - **Kernel/build hardening:** kernel modules and Android RAM console are
-  off; `PANIC_TIMEOUT=0`; release kernel disables `CONFIG_DEVMEM`,
-  `CONFIG_DEVPORT`, `CONFIG_DEBUG_FS` and `KALLSYMS_ALL`, and enables
-  `HARDENED_USERCOPY`, `SLAB_FREELIST_RANDOM/HARDENED`,
-  `SECURITY_DMESG_RESTRICT`.  The release boot cmdline is quiet
-  (`loglevel=3`, no earlycon); dev keeps debug interfaces and `loglevel=7`.
-  Dependency archives are SHA-256 pinned; each manifest records the outer,
-  goldfish and kernel commit IDs and the kernel config variant.
+  off; release kernel disables `CONFIG_DEVMEM`, `CONFIG_DEVPORT`,
+  `CONFIG_DEBUG_FS`, `KALLSYMS_ALL`, USB/HID/gadget, serial SysRq, BPF,
+  kprobes, user namespaces, io_uring, PCI, ATA/SATA/NBD, Binder and network
+  protocol families, and enables `HARDENED_USERCOPY`,
+  `SLAB_FREELIST_RANDOM/HARDENED`, `SECURITY_DMESG_RESTRICT`,
+  `INIT_STACK_ALL_ZERO`, `PANIC_ON_OOPS` (`PANIC_TIMEOUT=1`).  The release
+  boot cmdline is quiet (`loglevel=3`, no earlycon); dev keeps debug
+  interfaces and `loglevel=7`.  Dependency archives are SHA-256 pinned; a
+  manifest is written only by `--clean` builds and records commits, kernel
+  config, `SOURCE_DATE_EPOCH` and gcc/ld/make/python toolchain identity;
+  fixed build timestamp/user/host, normalized initramfs mtimes and
+  `gzip -9n` are used for reproducibility.
 - **Dev vs release:** dev images are deliberately insecure (autostart
   without the Vol+ gate, serial shell + busybox + ACM shell/transfer/log
   endpoints, selftests, UI command FIFO, session timeout off, no power-off
@@ -152,29 +182,36 @@ what remains accepted risk.
    is configurable in Settings and can be turned off.  Power off (menu,
    hold power ≥400 ms) when done; keep the session timeout enabled and short.
 5. **SeedKeeper cards are trusted, not pinned.**  There is no pairing
-   enforcement; a malicious/swapped card can complete the protocol, can
-   supply a known seed in the card-new flow (card-generated entropy is not
-   mixed with device entropy — project invariant), and can learn a PIN if
-   the user ignores identification.  Identify shows 4 words plus the 16-hex
-   ID and full SHA-256; compare them.  Prefer dice/coin-generated seeds for
-   highest assurance; store the card tamper-evidently.
+   enforcement; a malicious/swapped card that passes the live handshake and
+   whose ID the user accepts can supply a known seed in the card-new flow
+   (card-generated entropy is not mixed with device entropy — project
+   invariant).  First login per boot shows words/ID/full SHA-256 and requires
+   confirmation; reconnects require the same card fingerprint, and Identify
+   shows full SHA-256 (4 words are convenience only).  A malicious card is
+   not defeated by device code — use trusted cards, compare full SHA-256,
+   prefer dice/coin seeds for highest assurance, and store cards
+   tamper-evidently.
 6. **SeedKeeper card PIN and retry limits** are enforced by the card; a
    backed-up/cloned card is outside the device's control.  The card's PIN is
    a card credential, not a device login.
-7. **Unified sighash `0x21` is non-standard/experimental.**  The digest has
-   no chain/genesis separation; if another chain adopts 0x21, a signature
-   could be replayed across chains sharing the same transaction/UTXO.  Use
-   it only with a wallet that understands it and where the replay
-   assumption is acceptable.  Only segwit-v0 ECDSA is supported; taproot is
-   not part of the signing path (helpers exist only for test vectors).
+7. **Unified sighash `0x21` is for XBT, not BTC.**  Bitcoin (BTC) does not
+   accept `0x21`; XBT (eX Bitcoin) uses it as its standard.  The PSBT itself
+   requests it, so review and the sign screen show an explicit warning that
+   the PSBT is not valid on BTC and is likely XBT, and instruct to sign only
+   if that is intended.  The digest has no chain/genesis separation (replay
+   across chains sharing the same transaction/UTXO if another chain adopts
+   0x21).  Only segwit-v0 ECDSA is supported; taproot is not in the signing
+   path.
 8. **Build supply chain / reproducibility.**  Source archives are hash-
-   pinned, but PlatformIO toolchains/Unity test dependencies and the host
-   toolchain are not fully pinned, and the build is not reproducible (the
-   kernel build timestamp changes the logical hash and global fingerprint of
-   a fresh build).  Compare against the published manifest of the exact
-   release image (file SHA-256, logical SHA-256/words), not a rebuild.
-   There is no on-device update or anti-rollback; flashing is manual via
-   fastboot and old images can be reflashed by an attacker with USB access.
+   pinned, but PlatformIO toolchains/Unity test dependencies are not fully
+   pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
+   mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used and tested by building
+   twice (see `status.md`).  Manifests are produced only by `--clean` builds
+   and record full commit IDs, kernel config, toolchain identity and epoch;
+   they are unsigned and come from the same channel as the image, so trust
+   still depends on a trusted source/independent channel.  Compare full
+   SHA-256 values (4 words are convenience only).  No on-device update or
+   anti-rollback; flashing is manual via fastboot.
 9. **Open attack surface / not audited here:** kernel and its drivers
    (camera V4L2/CAMSS, NFC, input, display), libwally/secp256k1/mbedTLS,
    quirc/UR/PSBT parsers, and the upstream Goldfish app core; no fuzzing was
@@ -211,11 +248,15 @@ what remains accepted risk.
 3. Boot the **dev** image from that same trusted computer with
    `fastboot boot artifacts/goldfish-nexus-bare-dev.img` (nothing is
    flashed; this code comes from your host, not from the phone's flash).
-   In the dev UI open About → Analyze Device, compare
-   `Recovery (logical)` (SHA-256 and words) with the release manifest's
-   logical hash/words; optionally compare the bootloader chain/GPT rows and
-   the device fingerprint against your prior notes.  A mismatch means do not
-   enter a seed or PIN on this unit.
+   In the dev UI open About → Analyze Device.  Only **Device fingerprint**
+   and **Recovery (logical)** are shown; both must be complete (any GPT or
+   partition validation failure shows "Measurement incomplete" and no
+   hashes).  Compare the full SHA-256 (not the 4 words, which are only a
+   convenience) of `Recovery (logical)` with the release manifest's logical
+   SHA-256, and compare the full `Device fingerprint` SHA-256 with the value
+   you recorded right after flashing / your trusted notes.  Record the
+   Device fingerprint after every flash.  A mismatch or an incomplete
+   measurement means do not enter a seed or PIN on this unit.
 4. Reboot the device normally (Vol+ held) to start the installed release
    image.  On the installed image, About → Analyze is diagnostic only; a
    match there proves nothing against a swapped firmware.
@@ -267,17 +308,54 @@ what remains accepted risk.
 | Seed randomness unchecked | Goldfish does not generate seed entropy locally (dice/coins/draw/card); no local RNG. Card entropy trust documented. |
 | Unified sighash taproot/script-hash gaps | Not applicable to this port's signing path: segwit-v0 ECDSA only; script code derived from descriptor claim; 166-vector gate; chain-separation risk documented. |
 | Hygiene: memory scrubbing, NFC listen mode, logs, unpinned inputs | SeedKeeper scrubs PIN/secrets; NFC discovery is poll-only; release has no shell/ACM/selftest; pinned archives; remaining logs are non-secret trace values and UART console is quieted in release. |
-| 1a runtime check presented as verification | About/Analyze wording states fingerprints are reference only, Recovery/Boot must match the firmware manifest, and Device fingerprint aggregates the complete state; trusted procedure documented (RAM-booted dev image). |
-| 1b words too short | Power-off keeps 4 words (~44 bits) with full SHA-256 on Analyze; card identify shows 4 words + 16-hex ID + full SHA-256 (64 hex). Compare hex/full hash for paranoid checking. |
+| 1a runtime check presented as verification | About/Analyze shows only Device and Recovery fingerprints, full SHA-256; wording says reference only and validation is via RAM-booted dev image; `device_verify.h` comment corrected. |
+| 1b words too short | 4 words are convenience only; full SHA-256 shown for Device/Recovery and card identify; docs require comparing full SHA-256, not words. |
 | 1c fingerprint drift | Not applicable — no persistent `/data` seed file; fingerprint covers stored flash state only. |
 | 1d fingerprint depends on measuring image | Fixed — fingerprint covers stored state only (GPT, bootloader chain, boot/recovery logical, lock). |
-| 1e bootloader-chain/backup GPT coverage | Implemented in device_verify: full primary+backup GPT and `sbl1/sbl1b/rpm/rpmb/tz/tzb/sdi/aboot/abootb/laf` chain aggregate; domain bumped to v2. |
+| 1e bootloader-chain/backup GPT coverage | Implemented and strict: GPT CRC32 + primary/backup equality + unique names; chain aggregate; domain v2; fails closed; only Device/Recovery rows shown. |
 | 2.1 NFC discovery params garbled | Fixed in `nfc_nci.c`: poll-only corrected parameter array. |
 | 2.2 Unified tapscript leaf-version | N/A — taproot/tapscript not in the signing path. |
 | 2.3 HMAC key file regeneration | N/A — no file-backed key. |
 | 3.1 Card entropy mixing | Accepted trust in the card (project invariant: no local RNG; SeedKeeper new uses card generator). Documented. |
 | 3.2 Unlocked-bootloader RAM dumper | Accepted residual; documented above with Vol-Down/fastboot/EDL/physical caveats. |
 | 4.x BCB/partition/format edge cases | BCB wipe handling removed with `/data` handling (stateless); device_verify uses GPT names with safe fallbacks; no mkfs/e2fs use; cross-checked. |
+
+## 5.1 2026-12-25 external review disposition
+
+Full review archived at `archive/security-review-2026-12-25.md` (reviewed
+`e40bedf` / goldfish `ac29842` / kernel `b1e397c`).  Fixes landed:
+
+- **G1/G2/G3 (High, SeedKeeper):** live encrypted 0xAD authentikey proof;
+  identify-confirm screen before first PIN; identified fingerprint required
+  at login and on reconnect (same-card; no save/delete on swap); cancel
+  wired through NFC/transport and checked before PIN/writes; worker no
+  longer mutates wallet/pending state (UI thread applies result if
+  current); old worker joined before new work without wiping the typed PIN.
+- **G4/G9 (High/Medium, device check):** GPT CRC32 both headers/entries,
+  primary/backup match, unique names, in-range entries; fail-closed
+  incomplete measurements; About shows only Device + Recovery full SHA-256;
+  compare full SHA-256 only.
+- **G5/G7/G8/G16 (wipe/crash):** build requires QCOM_RAM_WIPE(_ON_POWEROFF)
+  + INIT_ON_* + wipe source; `wipe_arm` failure visible as a permanent Home
+  warning; `PANIC_ON_OOPS`, panic notifier marks RAM + warm restarts
+  recovery, `PANIC_TIMEOUT=1` fallback; power-off immediate independent of
+  fingerprint worker; preempt-safe marker write; bare_init resolves `misc`
+  via validated GPT.
+- **G6 (release kernel):** USB/HID/gadget, serial SysRq, BPF/kprobes/user
+  namespaces/io_uring/PCI/ATA/NBD/Binder and network protocol families off;
+  `INIT_STACK_ALL_ZERO=y`.
+- **G11 (scrubs/IPC):** `sk_pin_copy`, export/import stack buffers and SC
+  keys/plaintext scrubbed; camera frame/crop use anonymous memfds (no
+  `/tmp/goldfish/frame`).
+- **G12 (unified sighash):** explicit XBT-not-BTC warning on review + sign
+  screens (sign only if intended); chain-separation caveat documented.
+- **G13:** transport reactivate hook; header arrays 128; only Masterseed
+  secrets offered for load; no label-scan deletion of user secrets.
+- **G14:** manifest only on `--clean` builds; toolchain identity/versions +
+  `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs.
+- **Open:** startup SHA-256 self-test (G15), target/sim worker regression
+  harness with fault-injecting mock card (G10), signed manifests (G14),
+  kernel-side misc GPT lookup (G16).
 
 ## 6. Open items / audit notes
 
