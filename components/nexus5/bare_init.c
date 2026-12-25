@@ -57,7 +57,6 @@ static int supervisor_child;
 
 /* Defined below (outside the GOLDFISH_BARE_SHELL block); used by setup. */
 static pid_t bare_shell_spawn_one(int idx);
-static void bare_led_wipe_pattern(void);
 
 /* Per-transport shell children spawned by PID 1 (uart, acm). */
 static pid_t supervisor_shell_pids[2] = {-1, -1};
@@ -1008,7 +1007,6 @@ static void shell_dispatch(int fd, char *line) {
       shell_print(fd, "reboot failed: %s (goldfish continues)\r\n", strerror(errno));
   } else if (strcmp(cmd, "poweroff") == 0) {
     bare_fb_clear();
-    bare_led_wipe_pattern();
     shell_write_all(fd, "powering off...\r\n");
     sync();
     if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
@@ -2401,10 +2399,17 @@ static pid_t bare_shell_spawn_one(int idx) {
 #endif
 }
 
-/* Fast notification-LED blink while the device powers off (and, on
- * wipe kernels, through the warm reboot into the wipe boot: the LPG
- * pattern is autonomous in the PMIC).  200/200 ms so the power-off
- * rarely lands in the LED-off phase.  Best-effort sysfs writes. */
+/* Fast notification-LED blink for the wipe power-off, started by the
+ * PID 1 supervisor only (never by the app): the supervisor calls this
+ * after the app child's death is confirmed (reaped, grace expired),
+ * right before POWER_OFF.  On wipe kernels the LPG pattern is
+ * autonomous in the PMIC, so it keeps blinking through the warm
+ * reboot into the wipe boot until the LPG driver reprobes there.
+ * 200/200 ms so the power-off rarely lands in the LED-off phase.
+ * Wipe-enabled (release) builds only; dev images power off silently.
+ * Self-contained sysfs writes -- portable to kern's supervisor as-is.
+ * Best-effort: silent if the LED node is absent. */
+#ifndef GOLDFISH_BARE_SHELL
 static void bare_led_wipe_pattern(void) {
   static const struct {
     const char *name;
@@ -2430,6 +2435,7 @@ static void bare_led_wipe_pattern(void) {
   }
   bare_log("wipe led pattern %s", ok ? "set (rgb:status timer 200/200)" : "unavailable");
 }
+#endif /* !GOLDFISH_BARE_SHELL */
 
 int bare_supervisor_start(void) {
   if (getpid() != 1)
@@ -2510,7 +2516,12 @@ int bare_supervisor_start(void) {
   sync();
 
   bare_log("supervisor: requesting poweroff (wipe reboot)");
+#ifndef GOLDFISH_BARE_SHELL
+  /* Wipe enabled (release): app death is confirmed above (child
+   * reaped, remaining children killed, grace expired) -- start the
+   * LED pattern that carries through the wipe boot. */
   bare_led_wipe_pattern();
+#endif
   for (;;) {
     if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
                 LINUX_REBOOT_CMD_POWER_OFF, NULL) == 0)
