@@ -66,9 +66,10 @@ FAT contents are only touched by that driver/stack.
   authoritative record.
 - **Radio/EFS untouched:** the kernel and app never mount or read the
   `modem` partition, `modemst1`, `modemst2`, `fsg`, `fsc`, `DDR`, or
-  `ssd`; the only flash writes in the system are BCB clears on `misc`
-  (boot hygiene / kernel wipe boot).  `radio` and EFS are not modified by
-  a signer boot or by the power-off wipe.
+  `ssd`; release builds perform no flash writes at all (BCB is ignored;
+  `misc` is read only for the lock byte by `device_verify`, dev images keep
+  dev-only shell BCB helpers).  `radio` and EFS are not modified by a
+  signer boot or by the power-off wipe.
 - **No cellular connectivity:** with no modem stack, no QMI/QRTR, no
   network drivers and the kernel banlist (`WLAN`/`WIRELESS`/`BT`/`WWAN`/
   `RMNET`/`QRTR`, etc.), the device has no cellular, Wi-Fi or Bluetooth

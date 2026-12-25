@@ -56,9 +56,14 @@ what remains accepted risk.
 - **Stateless signer:** seed, keys, passphrase, PSBT and settings live in
   RAM only.  Settings (brightness, screensaver, session timeout) reset on
   every boot.  Release images do not mount or read device storage; there is
-  no `/data` mount, no persist partition handling, and the app writes nothing
-  to flash.  The only flash writes are boot-hygiene BCB clears in the kernel/
-  init (`misc` page) and the kernel's own wipe-boot BCB clear.
+  no `/data` mount, no persist partition handling, and nothing writes to
+  flash in release builds: neither the app, the kernel wipe boot, nor PID 1
+  touches the bootloader control block (BCB) or any other flash page.
+  `misc` is read only for the lock byte by `device_verify`; dev builds keep
+  explicit shell `reboot` BCB helpers (dev-only).  Stale BCB commands left
+  by Android/TWRP/fastboot remain a bootloader concern: clear the first BCB
+  page once from a dev image/TWRP if the unit shows a recovery/gate loop
+  (never erase the whole `misc` partition: the lock byte is at `+0x4010`).
 - **No network / minimal target:** Wi-Fi, Bluetooth and cellular drivers are
   excluded by the kernel config banlist; the kernel modem loader
   (`MSM_PIL_MSS_QDSP6V5`) and mainline Q6V5/QSEECOM/WCNSS/APR symbols are
@@ -78,8 +83,8 @@ what remains accepted risk.
   kernel intercepts it, writes the persistent-RAM wipe marker (with
   preemption pinned across write/cache-flush) and warm-reboots into
   `recovery`; the wipe boot zeroes free RAM and unattached CMA, clears the
-  marker and BCB (misc resolved via validated GPT in bare_init), programs the
-  PMIC shutdown path, blinks the notification LED (~2.4 s completion signal)
+  marker, programs the PMIC shutdown path, blinks the notification LED
+  (sampled post-wipe verification gates the ~2.4 s completion signal)
   and powers off.  The marker is armed by the app at every start after the
   Vol+ gate; release shows a permanent "WARNING: RAM wipe unavailable" on
   Home if arming fails, and the build gate requires wipe/INIT_ON_* options
@@ -207,7 +212,8 @@ what remains accepted risk.
    pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
    mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used; verified 2026-12-25 by
    two consecutive `--clean --release` builds producing byte-identical images
-   (`119eb331…`, logical words `cube guitar laptop bird`) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
+   (`43f73c40…`, logical words `square kiwi need street`) and identical
+   logical SHA-256.  Manifests are produced only by `--clean` builds
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
    still depends on a trusted source/independent channel.  Compare full
@@ -239,6 +245,14 @@ what remains accepted risk.
   Keep physical custody; store phone and card separately and/or in
   tamper-evident bags; inspect for tampering; do not leave the device
   unattended while a seed is loaded.
+- BCB provisioning: release goldfish ignores the bootloader control block
+  and performs no flash writes.  A device that previously ran Android/TWRP
+  or was booted via `adb reboot recovery` may still have a `boot-recovery`
+  command in the first 2 KiB of `misc`, which LK will honor on later boots
+  (recovery/gate loop).  Clear only that first 2 KiB once from a dev
+  image/TWRP (never erase the whole `misc` partition; the lock byte is at
+  `misc+0x4010`).  Hardware verification of stale-BCB boot modes is still
+  pending (see `status.md`).
 
 ### Verifying firmware before you trust it
 1. Obtain the release image + manifest from a trusted source; verify the
@@ -319,7 +333,7 @@ what remains accepted risk.
 | 2.3 HMAC key file regeneration | N/A — no file-backed key. |
 | 3.1 Card entropy mixing | Accepted trust in the card (project invariant: no local RNG; SeedKeeper new uses card generator). Documented. |
 | 3.2 Unlocked-bootloader RAM dumper | Accepted residual; documented above with Vol-Down/fastboot/EDL/physical caveats. |
-| 4.x BCB/partition/format edge cases | BCB wipe handling removed with `/data` handling (stateless); device_verify and kernel wipe use validated GPT names (kernel `misc` from primary+backup GPT with CRC); no mkfs/e2fs use; cross-checked. |
+| 4.x BCB/partition/format edge cases | Release ignores the BCB and performs no flash writes (stateless); dev shell BCB helpers are dev-only; `device_verify` uses validated GPT names for reads and `misc+0x4010` lock byte read-only; no mkfs/e2fs use; cross-checked. |
 
 ## 5.1 2026-12-25 external review disposition
 
@@ -340,12 +354,15 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   + INIT_ON_* + wipe source; `wipe_arm` failure visible as a permanent Home
   warning; `PANIC_ON_OOPS`, panic notifier marks RAM + warm restarts
   recovery, `PANIC_TIMEOUT=1` fallback; power-off immediate independent of
-  fingerprint worker; preempt-safe marker write; bare_init resolves `misc`
-  via validated GPT; kernel `wipe.c` parses/CRC-validates primary and
-  backup GPT (identical entries) to find `misc` for BCB clear, and runs
-  sampled post-wipe verification (`wipe_check_free_ranges` +
-  `wipe_check_cma_area`, retry once) whose result gates the completion
-  blink (fail logs and blinks no LED; sampled, not exhaustive).
+  fingerprint worker; preempt-safe marker write; `wipe.c` runs sampled
+  post-wipe verification (`wipe_check_free_ranges` + `wipe_check_cma_area`,
+  retry once) whose result gates the completion blink (fail logs and blinks
+  no LED; sampled, not exhaustive).  G16 is closed by not writing the BCB at
+  all: boot-hygiene BCB clears and the kernel `misc` GPT-lookup/clear were
+  removed; release performs no flash writes.  Dev-shell BCB helpers remain
+  dev-only.  Stale BCB commands are handled at provisioning/bootloader level
+  (clear the first 2 KiB of `misc` once from dev/TWRP if needed, never the
+  whole partition).
 - **G6 (release kernel):** USB/HID/gadget, serial SysRq, BPF/kprobes/user
   namespaces/io_uring/PCI/ATA/NBD/Binder and network protocol families off;
   `INIT_STACK_ALL_ZERO=y`.
@@ -358,8 +375,8 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   secrets offered for load; no label-scan deletion of user secrets.
 - **G14:** manifest only on `--clean` builds; toolchain identity/versions +
   `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs; two clean
-  release builds after the G16 kernel update verified byte-identical
-  2026-12-25 (`119eb331…`, logical words `cube guitar laptop bird`).
+  release builds after the G16 ignore-BCB update verified byte-identical
+  2026-12-25 (`43f73c40…`, logical words `square kiwi need street`).
 - **G15:** startup SHA-256 self-test in `main_goldfish.cpp` (refuses to
   start on mismatch); dev `--selftest sha` passes on the Nexus 5 for
   legacy mbedTLS one-shot/streaming, PSA one-shot/streaming, and the plain
@@ -377,7 +394,10 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   CRC, primary/backup mismatch, duplicate names, missing recovery, and
   missing chain partitions (all fail closed).
 - **Open:** signed manifests / independent reproduction result (G14),
-  release delivery test to `recovery`.
+  release delivery test to `recovery`, and hardware verification of stale
+  BCB boot behavior (ignored by design; check normal boot, Vol+ gate
+  timeout, wipe boot on power-off and panic with stale `boot-recovery` /
+  `bootonce-bootloader` in `misc`).
 
 ## 6. Open items / audit notes
 
@@ -385,10 +405,11 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   third-party crypto/QR libraries (not fuzzed here), kernel drivers/camera
   stack, and the hardware attack surface.
 - Reproducible release builds are verified locally on two clean builds
-  (`119eb331…` for the 2026-12-25 G16 image); independent reproduction and
-  signed manifests remain open; release trust is manifest/hash based.
-- PlatformIO/toolchain dependency pinning and screenshot/test reproducibility
-  remain build-process hardenings.
+  (`43f73c40…`, logical words `square kiwi need street`); independent
+  reproduction and signed manifests remain open; release trust is
+  manifest/hash based.
+- PlatformIO/toolchain dependency pinning remains a build-process hardening
+  (screenshots and host/e2e tests are reproducible in repeated runs).
 - Unified sighash chain separation is a specification question upstream.
 - Card trust (no pairing latch, card-only entropy for card-new) is an
   accepted product decision recorded in the project invariants.

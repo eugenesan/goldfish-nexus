@@ -71,14 +71,20 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   plus GPT failure host tests; SHA-256 startup self-test and `--selftest
   sha` pass on-device for mbedTLS/PSA/fallback; kernel wipe validates
   primary+backup GPT for `misc` and gates the completion blink on sampled
-  post-wipe verification.  Remaining open: signed manifests / independent
-  reproducibility result (G14).  Reproducible release builds verified
-  2026-12-25 after the G16 kernel update: two clean builds -> identical
-  image sha256 (`119eb331…`) and logical hash/words
-  (`cube guitar laptop bird`).
+  post-wipe verification; G16 then simplified further by ignoring the BCB
+  entirely: release builds perform no flash writes and the kernel `misc`
+  GPT-lookup/clear was removed (dev-shell BCB helpers remain dev-only).
+  Remaining open: signed manifests / independent reproducibility result
+  (G14).  Reproducible release builds verified 2026-12-25 after the ignore-BCB
+  cleanup: two clean builds -> identical image sha256 (`43f73c40…`) and
+  logical hash/words (`square kiwi need street`).
   Release delivery test: flash a
   release image to `recovery` and boot it as delivered (only when told;
-  dev flow remains `fastboot boot`).
+  dev flow remains `fastboot boot`).  Hardware-verify ignored-BCB behavior
+  with stale `boot-recovery` / `bootonce-bootloader` contents (normal boot,
+  Vol+ gate timeout, power-off/panic wipe boot); clear only the first
+  2 KiB of `misc` once from dev/TWRP if needed (never erase the whole
+  partition; the lock byte is at `+0x4010`).
 - Real-card UI load/new/save/delete end-to-end on a card with a
   disposable secret (existing card secrets must not be deleted).
 - `.gitmodules` still uses the HTTPS fork URL (both remotes are SSH and
