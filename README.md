@@ -1,57 +1,79 @@
 # goldfish-nexus
 
-Separate project bootstrapping [Goldfish](https://github.com/getAlby/goldfish)
-(`ea64363`, stateless native-segwit signer) onto the LG Nexus 5 as parallel
-bare images (`goldfish-nexus-bare-{dev,release}.img`), borrowing
-platform code and knowledge from kern-nexus. Not a component inside
-kern-nexus; kern images stay untouched and default.
+A stateless Bitcoin signer for the LG Nexus 5, ported from
+[Goldfish](https://github.com/getAlby/goldfish) (upstream `ea64363`, MIT).
+[Goldfish](https://github.com/getAlby/goldfish) is a camera-based,
+native-segwit signer: seeds are created from dice rolls, coin flips or
+drawn words, transactions are scanned in as QR codes, reviewed on
+screen and signed. goldfish-nexus brings that signer to the Nexus 5 as
+a self-contained bare Linux image (its own kernel and initramfs, no
+Android), borrowing Nexus 5 platform code from the separate
+kern-nexus project. It is not part of kern-nexus: that project's phone
+image stays untouched and remains the default boot; goldfish-nexus
+ships parallel dev/release images (`goldfish-nexus-bare-{dev,release}.img`).
 
-Start with [`docs/status.md`](docs/status.md) (current picture and open
-items); build/device recipes are in [`docs/build.md`](docs/build.md),
-the camera pipeline in [`docs/camera.md`](docs/camera.md), and
-architecture/design decisions, upstream snapshot and deviations in
-[`docs/design.md`](docs/design.md).  Historical bootstrap and early
-development reports are archived under [`docs/archive/`](docs/archive/).
+On the phone, a release image lives in the `recovery` partition: hold
+Volume Up while powering on to start the signer, release it and the
+phone boots Android normally. Dev images are RAM-booted over fastboot
+for testing and are never flashed to `boot`.
 
-## Current state
+## What it does
 
-The project builds and runs both the desktop simulator and a bootable Nexus 5
-dev image; the target is complete for day-to-day signing use (simulator,
-device, SeedKeeper card, camera QR).  See `docs/status.md` for the
-current picture, verification baseline and remaining gaps:
+- Create or load a seed: dice rolls, coin flips, drawn or typed words,
+  a scanned SeedQR, or a camera-read handwritten backup (12 or 24
+  words, optional passphrase). Back up by QR, word list or punch card.
+- Sign transactions: scan a PSBT (static or animated UR QR), review
+  every input and output under Goldfish's strict rules, sign by
+  sliding. Verify addresses and multisig descriptors, export the
+  xpub. Native segwit only (P2WPKH, `wsh(sortedmulti)`), plus unified
+  sighash `0x21` support for segwit ECDSA (shown as `UNIFIED|ALL` in
+  review).
+- SeedKeeper smart card over the phone's NFC (BCM2079x): generate a
+  new seed on the card, load/save mnemonics to the card, and a card
+  hub (identify, info, list, delete). PIN-first with the secure
+  channel required; any printable 4–16 character PIN.
+- Device screens: battery indicator, RAM-only Settings (brightness,
+  screensaver, session timeout), an About page with battery state and
+  the device fingerprint (words plus partition hashes to compare
+  against an expected image manifest), and a power-off page that shows
+  the fingerprint before wiping and shutting down.
+- A desktop simulator (X11 window, scripted headless runs) exercises
+  the whole UI without a phone, and is where most development happens.
 
-- `goldfish/` — Goldfish submodule (sparse, blobless clone of our fork
-  `eugenesan/goldfish`, branch `master`); `goldfish/firmware/` holds the
-  application, sim, tests and e2e based on upstream `ea64363` (MIT).
-- `scripts/` — target-root helpers, pinned dependency fetcher, PlatformIO
-  wrappers for the sim/tests/e2e, and the Nexus kernel/goldfish/image
-  builders (`build-kernel.sh`, `build-goldfish.sh`, `build-image.sh`).
-- `components/` — Nexus 5 platform subset borrowed from kern-nexus (BSP,
-  bare PID1/supervisor shell, camera/camd, SeedKeeper/NFC C stack) and the
-  `goldfish` target entry/platform/CMake files.
-- `artifacts/downloads/` — persistent SHA-256-pinned source archives
-  (LVGL 9.2.2, libwally-core `f7b0a15`, secp256k1-zkp `8e1f96c`, mbedTLS
-  3.6.7, busybox 1.36.1) (ignored by git).
-- Upstream tracking uses a submodule: `goldfish/` is a sparse (firmware/
-  only), blobless, single-branch clone of our fork
-  (`eugenesan/goldfish`, branch `master`) with `upstream`
-  (`getAlby/goldfish`) as a fetch-only remote inside it.  Initialize it
-  with `bash scripts/setup-upstream.sh` after cloning — do **not** use
-  `--recurse-submodules` (full objects, all refs).  Daily firmware work,
-  rebasing onto upstream and PRs happen inside `goldfish/` with normal
-  git tools; the outer repo only bumps the gitlink.  See
-  `docs/design.md` and `docs/build.md`.
+## Principles
 
-The Nexus 5 target is a static ARM CMake build (`components/goldfish/`) with
-in-process camd, full-res camera frames for quirc, AE/AF trigger, real
-SeedKeeper/NFC (BCM2079x), unified sighash 0x21 support and the §4.9 UI
-revisions (hamburger menu on Home/Wallet, Power-off page + short/long power
-button, SeedKeeper hub/load/new/save, New / Load seed menu, Back up save row).
-The target renders the 240×426 logical UI at uniform 4.5× to fill the
-1080×1920 panel, with custom touch mapping and a kern-style native
-camera preview (full-resolution frames blitted straight to fb0,
-background decode worker).  Native 1080×1920 UI metrics/fonts are an
-open item tracked in `docs/status.md`.
+- Stateless by design: the seed and keys live only in RAM, the app
+  writes nothing to flash, and there is no PIN or settings storage
+  (settings reset on every boot). Powering off wipes memory before
+  the device resets. Nothing the signer holds is saved anywhere.
+- No network stack: Wi-Fi, Bluetooth and cellular code are not built;
+  NFC is the only wireless interface, used solely for the SeedKeeper
+  card. No Python runs on the device. All transaction data moves by
+  camera QR codes and the screen.
+- No signer-side RNG for seeds: entropy comes from the user's rolls,
+  flips and draws, or from the SeedKeeper card's own generator.
+- Delivery safety: dev images are `fastboot boot`ed only (never
+  flashed to `boot`); release images go to `recovery` only, and the
+  delivered signer is started only from a complete power-off with USB
+  disconnected.
+- Pinned supply chain: every third-party dependency is a SHA-256-pinned
+  archive, and upstream changes are tracked as a small commit series
+  on our fork, rebased onto new Goldfish releases with normal git.
+
+## How it runs
+
+One static ARM binary is PID 1 (supervisor) on bare Linux 7.3
+(declared LTS, from the shared `../linux` tree next to this checkout;
+the build enforces that branch, clean). It mounts only
+proc/sysfs/devtmpfs — no device-storage handling at all — forks the
+app under the supervisor, and serves the camera and the SeedKeeper
+card from in-process children. The 240×426 logical UI is scaled to
+fill the 1080×1920 panel; camera preview blits raw 1080×1080 frames
+straight to the framebuffer while a background worker decodes QR
+codes. Release builds have no serial shell and no busybox; dev builds
+add a serial shell (native front door plus busybox `sh`), self-tests
+and scripted UI hooks over dedicated ACM endpoints for shell, file
+transfer and kernel logs.
 
 ## Quick start
 
@@ -70,25 +92,44 @@ bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-bare-dev.img
 ```
 
-`DISPLAY=:51 bash scripts/run-sim.sh` opens the interactive 240×320 X11
-window (use whichever display is available in your environment). Builds use
-the pinned PlatformIO venv from `scripts/setup-pio.requirements`; wrappers
-create it automatically under `artifacts/deps/pio-venv` when no `pio` is
-found. See `scripts/README.md` for every wrapper.
+`bash scripts/run-sim.sh` opens the interactive 240×320 X11 window
+(set `DISPLAY`). Builds use the pinned PlatformIO venv from
+`scripts/setup-pio.requirements`; wrappers create it automatically
+under `artifacts/deps/pio-venv` when no `pio` is found.
 
-## Target roots and generated output
+## Project layout
 
-Generated output is localized under `GOLDFISH_NEXUS_TMP` (default
-`/tmp/goldfish-nexus`) in exactly three roots:
+- `goldfish/` — submodule of our fork `eugenesan/goldfish` (branch
+  `master`); `goldfish/firmware/` holds the Goldfish application, sim,
+  unit tests and e2e tests. Daily firmware work, rebases onto
+  upstream and PRs happen inside `goldfish/` with normal git tools;
+  this outer repo only bumps the submodule commit. Initialize it with
+  `scripts/setup-upstream.sh` (sparse, blobless, single-branch) —
+  never `--recurse-submodules`, which fetches full objects for all refs.
+- `components/` — Nexus 5 platform code borrowed from kern-nexus
+  (display/BSP, bare PID 1 init, camera, NFC/SeedKeeper C stack) plus
+  the `goldfish` target entry point and ARM build.
+- `scripts/` — build wrappers for the simulator, tests and Nexus
+  image (`build-kernel.sh`, `build-goldfish.sh`, `build-image.sh`),
+  pinned-dependency handling, and device helpers in `scripts/dev/`.
+- `artifacts/downloads/` — persistent SHA-256-pinned source archives
+  (LVGL, libwally-core, secp256k1-zkp, mbedTLS, busybox), ignored by git.
 
-```
-$GOLDFISH_NEXUS_TMP/artifacts/build
-$GOLDFISH_NEXUS_TMP/artifacts/deps
-$GOLDFISH_NEXUS_TMP/artifacts/tests
-```
+Generated output never lands in the source tree: it goes under
+`GOLDFISH_NEXUS_TMP` (default `/tmp/goldfish-nexus`) in
+`artifacts/{build,deps,tests}`; use `GOLDFISH_NEXUS_TMP="$PWD/.gf-build"`
+for a project-local target root. Upstream sources are never written by
+the build either (`version.h` goes under the target root).
 
-Use a project-local target with `GOLDFISH_NEXUS_TMP="$PWD/.gf-build"`.
-`--clean` removes and recreates only those three roots; sibling artifacts
-under the target's `artifacts/` and the checkout's `artifacts/downloads/`
-are preserved. Upstream source files are never written by the build
-(`version.h` goes under `artifacts/build/generated/include`).
+## Further reading
+
+- [`docs/status.md`](docs/status.md) — current picture, verification
+  baseline and open items.
+- [`docs/build.md`](docs/build.md) — build, test and device workflow.
+- [`docs/camera.md`](docs/camera.md) — camera/QR pipeline.
+- [`docs/design.md`](docs/design.md) — architecture, key decisions,
+  upstream snapshot and every deviation from upstream.
+- [`docs/archive/`](docs/archive/) — historical bootstrap and early
+  development reports.
+
+Upstream Goldfish is MIT-licensed (Alby Inc.); see the root `LICENSE`.
