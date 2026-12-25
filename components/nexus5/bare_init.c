@@ -113,16 +113,12 @@ static char g_cmdline[512];
 static void bare_read_cmdline(void);
 static int bare_cmdline_int(const char *key, int def);
 
-/* Zero the bootloader control block (misc partition, mmcblk0p15 on
- * hammerhead) so a plain restart boots the boot partition (Android)
- * instead of re-entering recovery.  `adb reboot recovery` sets the
- * BCB "boot-recovery" command; Android/TWRP clear it on boot, but bare
- * goldfish never did — from recovery bootmode the gate-timeout restart
- * looped into recovery forever.  Best-effort: absence is not fatal. */
-/* Write a BCB command ("bootloader" -> fastboot, "boot-recovery" ->
- * recovery) for dev shell reboots.  Release builds never call this
- * from the app (no app flash writes); the kernel's syscon reboot-mode
- * writes the IMEM reason from the RESTART2 string on warm restarts. */
+/* Dev-shell-only BCB helpers (release builds ignore the BCB completely:
+ * no flash writes).  The bootloader still consumes BCB commands left by
+ * Android/TWRP/fastboot, so a stale "boot-recovery" can re-enter recovery
+ * until the first BCB page is cleared once externally; provisioning note
+ * in docs/security.md.  The dev shell keeps explicit reboot commands. */
+#ifdef GOLDFISH_BARE_SHELL
 static uint32_t bare_crc32(const uint8_t *p, size_t len) {
   uint32_t crc = 0xffffffffu;
   while (len--) {
@@ -249,6 +245,8 @@ static void bare_clear_bcb(void) {
   }
   close(fd);
 }
+
+#endif /* GOLDFISH_BARE_SHELL */
 
 static int bare_restart(const char *reason) {
   /* The reboot-mode syscon driver writes the IMEM restart reason from
@@ -2299,7 +2297,6 @@ static void bare_vol_gate(void) {
     return;
   }
   bare_log("gate: no Vol+ within %d ms; rebooting to Android (boot partition)", window_ms);
-  bare_clear_bcb();
   bare_fb_clear();
   sync();
   if (bare_restart(NULL) != 0) {
@@ -2380,10 +2377,8 @@ int bare_init_setup(void) {
 
   /* Clear the stale splash frame before anything draws: the panel
    * shows the previous run's last frame until LVGL's first commit.
-   * Also clear the BCB here (every bare boot that reaches goldfish):
-   * a stale "boot-recovery" BCB would otherwise re-enter recovery on
-   * the next plain restart (the gate-timeout path clears it too). */
-  bare_clear_bcb();
+   * The BCB is intentionally left untouched (release performs no flash
+   * writes; stale BCB state is bootloader/provisioning concern). */
   bare_fb_clear();
 
   /* camd (in-process child) publishes frames through /tmp/goldfish/frame and
