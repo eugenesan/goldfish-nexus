@@ -58,14 +58,20 @@ resolve_pio() {
 resolve_pio
 export PLATFORMIO_BUILD_DIR="$GOLDFISH_NEXUS_BUILD/upstream-pio-build"
 
-# (Re)create the detached worktree when REF changed or --clean.
+# Detached worktree, removed again on exit (it is registered in the
+# goldfish/.git worktree metadata; leaving it behind looks like a ghost
+# submodule).  --clean only forces a fresh kernel/build dir.
+cleanup() {
+    git -C "$ROOT/goldfish" worktree remove --force "$WT" 2>/dev/null || rm -rf -- "$WT"
+    git -C "$ROOT/goldfish" worktree prune 2>/dev/null || true
+}
+trap cleanup EXIT
 current=""
 if [ -d "$WT/.git" ] || [ -f "$WT/.git" ]; then
     current="$(git -C "$WT" rev-parse HEAD 2>/dev/null || true)"
 fi
 if [ "$CLEAN" = "1" ] || [ "$current" != "$COMMIT" ]; then
-    git -C "$ROOT/goldfish" worktree remove --force "$WT" 2>/dev/null || rm -rf -- "$WT"
-    git -C "$ROOT/goldfish" worktree prune
+    cleanup
     git -C "$ROOT/goldfish" worktree add -q --detach "$WT" "$COMMIT"
 fi
 echo "build-upstream-firmware: ref $REF ($SHORT) worktree $WT"
