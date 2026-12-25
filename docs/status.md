@@ -74,8 +74,8 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   post-wipe verification.  Remaining open: signed manifests / independent
   reproducibility result (G14).  Reproducible release builds verified
   2026-12-25 after the G16 kernel update: two clean builds -> identical
-  image sha256 (`7da69d46…`) and logical hash/words
-  (`crouch crumble frost knock`).
+  image sha256 (`119eb331…`) and logical hash/words
+  (`cube guitar laptop bird`).
   Release delivery test: flash a
   release image to `recovery` and boot it as delivered (only when told;
   dev flow remains `fastboot boot`).

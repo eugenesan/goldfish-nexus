@@ -207,7 +207,7 @@ what remains accepted risk.
    pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
    mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used; verified 2026-12-25 by
    two consecutive `--clean --release` builds producing byte-identical images
-   (`7da69d46…`, logical words `crouch crumble frost knock`) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
+   (`119eb331…`, logical words `cube guitar laptop bird`) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
    still depends on a trusted source/independent channel.  Compare full
@@ -359,7 +359,7 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
 - **G14:** manifest only on `--clean` builds; toolchain identity/versions +
   `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs; two clean
   release builds after the G16 kernel update verified byte-identical
-  2026-12-25 (`7da69d46…`, logical words `crouch crumble frost knock`).
+  2026-12-25 (`119eb331…`, logical words `cube guitar laptop bird`).
 - **G15:** startup SHA-256 self-test in `main_goldfish.cpp` (refuses to
   start on mismatch); dev `--selftest sha` passes on the Nexus 5 for
   legacy mbedTLS one-shot/streaming, PSA one-shot/streaming, and the plain
@@ -385,7 +385,7 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   third-party crypto/QR libraries (not fuzzed here), kernel drivers/camera
   stack, and the hardware attack surface.
 - Reproducible release builds are verified locally on two clean builds
-  (`7da69d46…` for the 2026-12-25 G16 image); independent reproduction and
+  (`119eb331…` for the 2026-12-25 G16 image); independent reproduction and
   signed manifests remain open; release trust is manifest/hash based.
 - PlatformIO/toolchain dependency pinning and screenshot/test reproducibility
   remain build-process hardenings.
