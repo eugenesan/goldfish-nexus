@@ -31,7 +31,13 @@ in `camera.md`; historical reports in `archive/`.
   PID 1 supervisor.  Nothing mounts device storage — there is no
   `/data` mount/wipe/format/fsck anywhere.  On power-off the
   supervisor kills/reaps all children and wipe-reboots, relying on
-  `exit_mm` + `INIT_ON_FREE` to zero freed RAM before reset.
+  `exit_mm` + `INIT_ON_FREE` to zero freed RAM before reset.  On
+  wipe-enabled builds the supervisor starts a fast notification-LED
+  blink once app death is confirmed, right before `POWER_OFF`; the
+  kernel wipe boot signals completion with a second blink burst from
+  `qcom_wipe_poweroff()` and programs the PMIC PON PS_HOLD type to
+  shutdown so the device stays off instead of warm-resetting into
+  Android (shared-kernel change, `../linux` `wipe.c`).
   The dev kernel is built without `CONFIG_QCOM_RAM_WIPE_ON_POWEROFF`
   (`7.3-dev.config`): dev poweroff/reboot must not detour through the
   wipe boot into `recovery`; release keeps the wipe-on-poweroff
