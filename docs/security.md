@@ -267,7 +267,7 @@ what remains accepted risk.
 | Seed randomness unchecked | Goldfish does not generate seed entropy locally (dice/coins/draw/card); no local RNG. Card entropy trust documented. |
 | Unified sighash taproot/script-hash gaps | Not applicable to this port's signing path: segwit-v0 ECDSA only; script code derived from descriptor claim; 166-vector gate; chain-separation risk documented. |
 | Hygiene: memory scrubbing, NFC listen mode, logs, unpinned inputs | SeedKeeper scrubs PIN/secrets; NFC discovery is poll-only; release has no shell/ACM/selftest; pinned archives; remaining logs are non-secret trace values and UART console is quieted in release. |
-| 1a runtime check presented as verification | About/Analyze wording changed: "Fingerprints below are for reference only… freshly flashed or booted using 'fastboot boot' firmware"; trusted procedure documented (RAM-booted dev image). |
+| 1a runtime check presented as verification | About/Analyze wording states fingerprints are reference only, Recovery/Boot must match the firmware manifest, and Device fingerprint aggregates the complete state; trusted procedure documented (RAM-booted dev image). |
 | 1b words too short | Power-off keeps 4 words (~44 bits) with full SHA-256 on Analyze; card identify shows 4 words + 16-hex ID + full SHA-256 (64 hex). Compare hex/full hash for paranoid checking. |
 | 1c fingerprint drift | Not applicable — no persistent `/data` seed file; fingerprint covers stored flash state only. |
 | 1d fingerprint depends on measuring image | Fixed — fingerprint covers stored state only (GPT, bootloader chain, boot/recovery logical, lock). |
