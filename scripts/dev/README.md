@@ -37,19 +37,18 @@ On enumeration ModemManager probes each new `ttyACM*` with AT commands:
 it briefly holds the port (`EBUSY` on open for the first seconds) and
 injects probe bytes into the stream (`xfer.py` drains stale replies via
 its PING sync, but shell opens can still race the probe).  Exclude the
-gadget from ModemManager by VID/PID/serial — the serial is the
-`serialnumber` string set in `bare_acm_configfs`
-(`components/nexus5/bare_init.c`), `0643efdc` for this device:
+gadget from ModemManager by VID/PID — `1d6b:0104` is the gadget ID set
+in `bare_acm_configfs` (`components/nexus5/bare_init.c`); the rule
+intentionally has no `ATTR{serial}` match, i.e. it covers any
+`1d6b:0104` gadget on the host (add a serial match if other gadgets
+with this ID ever show up):
 
 ```udev
 # /etc/udev/rules.d/99-embedded-gadget.rules
 ACTION=="add", SUBSYSTEM=="usb", \
   ATTR{idVendor}=="1d6b", ATTR{idProduct}=="0104", \
-  ATTR{serial}=="0643efdc", \
   ENV{ID_MM_DEVICE_IGNORE}="1"
 ```
 
-Install with your unit's serial in place of `0643efdc` (copies of this
-rule floating around use the placeholder `YOUR_DEVICE_SERIAL` — replace
-it), then `sudo udevadm control --reload-rules` and replug the device
-so the gadget re-enumerates under the new rule.
+Then `sudo udevadm control --reload-rules` and replug the device so
+the gadget re-enumerates under the new rule.
