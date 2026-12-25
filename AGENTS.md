@@ -24,8 +24,10 @@ Hard rules:
 * Target is the LG Nexus 5: ARMv7-A, hard-float, static binary.  Kernel is
   Linux **7.3 only** (`qcom-msm8974-7.3.y-wipe`, declared LTS, supported
   through end of 2028) from the shared `../linux` tree (`KERNEL_TREE`).
-  Never flash `boot`: dev images are `fastboot boot`ed, delivered images
-  go to `recovery`.
+  Never flash a dev image to `boot` (dev images are `fastboot boot`ed).
+  Delivered release images go to `recovery` by default; the optional
+  mitigation for co-installed Android is to flash the release image to both
+  `boot` and `recovery` (user choice, see `docs/security.md`).
 * Start kern only from a complete power-off with USB disconnected (design
   §10 of kern-nexus) for normal delivery; heavy dev uses no-wipe kernels.
 * No network stack, Wi-Fi, Bluetooth or cellular code.  NFC is the only
@@ -53,4 +55,11 @@ Hard rules:
   `scripts/run-tests.sh`, `scripts/run-e2e.sh`.  Current baseline is
   182 Unity unit tests plus SeedKeeper/nexus5 host suites, 129 e2e tests
   and 223 deterministic screenshot frames.
+* Audit decisions (see `docs/security.md`): hardware/physical attacks and
+  upstream build authenticity are out of scope; GitHub CI is the intended
+  mechanism for manifest generation/signing/supply authenticity; XBT/BTC
+  warning is sufficient (user choice); SeedKeeper card trust treatment is
+  sufficient; Android co-existence is user choice (mitigation: flash release
+  to both `boot` and `recovery`); crash/unexpected power-off mitigation is to
+  boot+power-off again or force bootloader (Power+Vol-) and choose Power off.
 * Commit/push: local commits are the safety net; push only when told.

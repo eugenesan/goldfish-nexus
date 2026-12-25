@@ -65,26 +65,29 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   the 240x426 logical UI scaled 4.5x to fill the panel (elements large
   but accepted for now; mild gray-font fringing on hardware).
 - External security audit (see `security.md` and
-  `docs/archive/security-review-2026-12-25.md`); High/Medium fixes from
-  the first review are in.  G10/G15/G16 closed 2026-12-25: simulator
-  worker threads with fault-injecting mock card (replay/swap/cancel e2e)
-  plus GPT failure host tests; SHA-256 startup self-test and `--selftest
-  sha` pass on-device for mbedTLS/PSA/fallback; kernel wipe gates the
-  completion blink on sampled post-wipe verification; G16 is closed by
-  ignoring the BCB entirely: release builds perform no flash writes and the
-  boot-hygiene BCB clears plus kernel `misc` GPT-lookup/clear were removed
-  (dev-shell BCB helpers remain dev-only).
-  Remaining open: signed manifests / independent reproducibility result
-  (G14).  Reproducible release builds verified 2026-12-25 after the ignore-BCB
-  cleanup: two clean builds -> identical image sha256 (`43f73c40…`) and
-  logical hash/words (`square kiwi need street`).
-  Release delivery test: flash a
-  release image to `recovery` and boot it as delivered (only when told;
-  dev flow remains `fastboot boot`).  Hardware-verify ignored-BCB behavior
-  with stale `boot-recovery` / `bootonce-bootloader` contents (normal boot,
-  Vol+ gate timeout, power-off/panic wipe boot); clear only the first
-  2 KiB of `misc` once from dev/TWRP if needed (never erase the whole
-  partition; the lock byte is at `+0x4010`).
+  `docs/archive/security-review-2026-12-25.md`): findings G1–G16 are closed.
+  G10/G15/G16 closed 2026-12-25: simulator worker threads with
+  fault-injecting mock card (replay/swap/cancel e2e) plus GPT failure host
+  tests; SHA-256 startup self-test and `--selftest sha` pass on-device for
+  mbedTLS/PSA/fallback; kernel wipe gates the completion blink on sampled
+  post-wipe verification; G16 ignores the BCB entirely (release builds make
+  no flash writes; boot-hygiene BCB clears and kernel `misc` GPT-lookup/clear
+  removed; dev-shell BCB helpers remain dev-only).  Accepted decisions:
+  XBT/BTC notification is sufficient; SeedKeeper treatment is sufficient;
+  Android co-existence is user choice with mitigation recommendation to
+  flash the release image to both `boot` and `recovery`; crash/unexpected
+  power-off mitigation is to boot+power-off again or force the bootloader
+  (Power+Vol-) and choose Power off; hardware/physical attacks and upstream
+  build authenticity are out of scope.  GitHub CI is the intended mechanism
+  for manifest generation/signing and supply authenticity (workflow to be
+  added; local clean builds are reproducible: two builds -> `43f73c40…`,
+  logical words `square kiwi need street`).
+  Hardware only: release delivery test to `recovery` (only when told; dev
+  flow remains `fastboot boot`), and stale-BCB boot verification with
+  `boot-recovery` / `bootonce-bootloader` contents (normal boot, Vol+ gate
+  timeout, power-off/panic wipe boot); clear only the first 2 KiB of `misc`
+  once from dev/TWRP if needed (never erase the whole partition; the lock
+  byte is at `+0x4010`).
 - Real-card UI load/new/save/delete end-to-end on a card with a
   disposable secret (existing card secrets must not be deleted).
 - `.gitmodules` still uses the HTTPS fork URL (both remotes are SSH and

@@ -9,9 +9,10 @@ shared-kernel wipe/PON changes in `../linux/arch/arm/mach-qcom/wipe.c`, and the
 image build/publish scripts.
 
 **Out of scope:** the Dove companion app, desktop simulator/dev tooling as
-deployed code, and the inherited upstream Goldfish core (wallet, PSBT parser,
-UR/QR decoders, word reader) beyond the deviations recorded in
-[`design.md`](design.md).  Those are not re-audited or fuzzed here.
+deployed code, hardware/physical attacks, upstream build authenticity, and
+the inherited upstream Goldfish core (wallet, PSBT parser, UR/QR decoders,
+word reader) beyond the deviations recorded in [`design.md`](design.md).
+Those are not re-audited or fuzzed here.
 
 **Status:** this is the project's own security review, prepared as the
 starting point for an external audit — not an external audit result.  It
@@ -23,8 +24,11 @@ what remains accepted risk.
 
 - **Boot chain:** the hammerhead SoC chain (PBL → SBL1 → TZ/RPM → `aboot`/LK)
   is OEM-signed, but LK does **not** authenticate the `boot` or `recovery`
-  images.  The project installs the release image in `recovery` and leaves
-  `boot` untouched.  The bootloader is **unlocked**: anyone with physical USB
+  images.  The project installs the release image in `recovery` by default
+  and leaves `boot` untouched; flashing the release image to both `boot` and
+  `recovery` is an optional mitigation when choosing to remove Android (see
+  §3/§4; never flash a dev image to `boot`).  The bootloader is **unlocked**:
+  anyone with physical USB
   access can `fastboot boot`, `fastboot flash` or `fastboot erase`.
   Locking (`fastboot oem lock`) blocks fastboot on this device but does not
   add image authentication (the device lacks signed-kernel/AVB support), and
@@ -173,28 +177,40 @@ what remains accepted risk.
    Holding Volume-Down during the wipe reboot or unlocking the bootloader to
    `fastboot boot` a dumper skips the wipe entirely.  Powering off with USB
    attached can enter the bootloader's charger boot path (Android kernel);
-   the power-off page warns; disconnect USB before powering off.
-3. **Co-installed Android.**  Root malware on the Android `boot` partition
-   can rewrite `recovery`, read flash, and load the modem.  Use a dedicated
-   unit with Android neutralized; do not rely on a dual-purpose phone for
-   high-value seeds.  Boot-hygiene: start the signer only from a complete
-   power-off with USB disconnected (hold Vol+), not from a running/crashed
-   Android or charger boot.
+   the power-off page warns; disconnect USB before powering off.  **Crash /
+   unexpected-behavior mitigation:** if the expected power-off wipe flow did
+   not happen (no completion blink / unexpected reboot or panic), treat RAM
+   as potentially unwiped: boot the signer image again and power off normally
+   (so the wipe boot runs), or enter the bootloader manually with Power +
+   Volume-Down and choose **Power off** there.  Do not boot Android or leave
+   the unit running with the old RAM contents.
+3. **Co-installed Android is the user's choice.**  Root malware on the
+   Android `boot` partition can rewrite `recovery`, read flash, and load the
+   modem.  This is accepted only for low-value/convenience use; do not rely
+   on a dual-purpose phone for high-value seeds.  Recommended mitigation when
+   co-existence is chosen: flash the release image to **both `boot` and
+   `recovery`** (removes Android's boot path; never flash a dev image), or
+   otherwise neutralize Android.  Boot-hygiene: start the signer only from a
+   complete power-off with USB disconnected (hold Vol+), not from a
+   running/crashed Android or charger boot.  With the signer on both
+   partitions both normal and recovery boots reach the signer; the Vol+ gate
+   still applies (a missed gate restarts into the signer rather than
+   Android).
 4. **No device unlock PIN and no lock screen.**  The signer itself has no PIN;
    anyone who powers it on or picks it up while a seed is loaded can use it.
    The screensaver blanks the screen and closes camera pages but does not
    unload the seed.  The session timeout is the only automatic boundary; it
    is configurable in Settings and can be turned off.  Power off (menu,
    hold power ≥400 ms) when done; keep the session timeout enabled and short.
-5. **SeedKeeper cards are trusted, not pinned.**  There is no pairing
-   enforcement; a malicious/swapped card that passes the live handshake and
-   whose ID the user accepts can supply a known seed in the card-new flow
-   (card-generated entropy is not mixed with device entropy — project
-   invariant).  First login per boot shows words/ID/full SHA-256 and requires
-   confirmation; reconnects require the same card fingerprint, and Identify
-   shows full SHA-256 (4 words are convenience only).  A malicious card is
-   not defeated by device code — use trusted cards, compare full SHA-256,
-   prefer dice/coin seeds for highest assurance, and store cards
+5. **SeedKeeper cards are trusted, not pinned — accepted as sufficient.**
+   There is no pairing enforcement; a malicious/swapped card that passes the
+   live handshake and whose ID the user accepts can supply a known seed in the
+   card-new flow (card-generated entropy is not mixed with device entropy —
+   project invariant).  First login per boot shows words/ID/full SHA-256 and
+   requires confirmation; reconnects require the same card fingerprint, and
+   Identify shows full SHA-256 (4 words are convenience only).  The current
+   treatment is the accepted product decision; use trusted cards, compare
+   full SHA-256, prefer dice/coin seeds for highest assurance, and store cards
    tamper-evidently.
 6. **SeedKeeper card PIN and retry limits** are enforced by the card; a
    backed-up/cloned card is outside the device's control.  The card's PIN is
@@ -205,8 +221,9 @@ what remains accepted risk.
    the PSBT is not valid on BTC and is likely XBT, and instruct to sign only
    if that is intended.  The digest has no chain/genesis separation (replay
    across chains sharing the same transaction/UTXO if another chain adopts
-   0x21).  Only segwit-v0 ECDSA is supported; taproot is not in the signing
-   path.
+   0x21).  The XBT/BTC choice is the user's; the explicit review/sign
+   notification is the accepted treatment.  Only segwit-v0 ECDSA is
+   supported; taproot is not in the signing path.
 8. **Build supply chain / reproducibility.**  Source archives are hash-
    pinned, but PlatformIO toolchains/Unity test dependencies are not fully
    pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
@@ -216,14 +233,19 @@ what remains accepted risk.
    logical SHA-256.  Manifests are produced only by `--clean` builds
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
-   still depends on a trusted source/independent channel.  Compare full
-   SHA-256 values (4 words are convenience only).  No on-device update or
-   anti-rollback; flashing is manual via fastboot.
+   still depends on a trusted source/independent channel.  Manifest
+   generation/signing and supply authenticity are intended to be handled by
+   GitHub CI (workflow to be added/configured; upstream build authenticity is
+   not a project concern).  Compare full SHA-256 values (4 words are
+   convenience only).  No on-device update or anti-rollback; flashing is
+   manual via fastboot.
 9. **Open attack surface / not audited here:** kernel and its drivers
    (camera V4L2/CAMSS, NFC, input, display), libwally/secp256k1/mbedTLS,
    quirc/UR/PSBT parsers, and the upstream Goldfish app core; no fuzzing was
    done in this pass.  The app runs as root; a memory-safety bug in any
    parsing path could break the RAM confidentiality of the loaded seed.
+   Hardware/physical attacks and upstream build authenticity are out of
+   scope.
 10. **Crypto random timing:** the card secure-channel ephemeral keys come
     from the kernel CRNG; the hardware RNG seeds it during boot, but there
     is no explicit userspace block until fully seeded (UI/PIN entry happens
@@ -233,13 +255,13 @@ what remains accepted risk.
 
 ### Device preparation (dedicated signer)
 - Use a dedicated Nexus 5 for real funds.  Install the release image to
-  `recovery` (never flash `boot` with a dev image; release delivery is
-  `recovery` only).  On a dedicated unit, neutralize or remove the Android
-  `boot` partition (and consider the radio/modem partitions per the kern
-  hardening notes) after understanding that this is outside the normal
-  installation and must be tested on a spare unit; keeping a networked
-  Android on the same phone is an accepted convenience risk only for
-  low-value use.
+  `recovery` by default (never flash `boot` with a dev image).  On a
+  dedicated unit, neutralize or remove Android's `boot` partition (and
+  consider the radio/modem partitions per the kern hardening notes) after
+  understanding that this is outside the normal installation and must be
+  tested on a spare unit.  Co-installed Android is the user's choice and an
+  accepted convenience risk only for low-value use; recommended mitigation is
+  to flash the release image to **both `boot` and `recovery`**.
 - Keep the bootloader state in mind: it is unlocked for flashing and for
   trusted `fastboot boot` measurement; locking does not authenticate images.
   Keep physical custody; store phone and card separately and/or in
@@ -286,7 +308,11 @@ what remains accepted risk.
   not unload the seed.  Keep Settings → Session timeout enabled (default
   300 s) and short; remember settings are RAM-only and reset each boot.
   The power menu warning about USB power is real: with a cable attached the
-  wipe power-off can take the charger-boot path instead.
+  wipe power-off can take the charger-boot path instead.  If the expected
+  wipe power-off did not happen (missing completion blink, unexpected
+  reboot/panic), boot the signer again and power off normally, or force the
+  bootloader with Power + Volume-Down and choose **Power off** there; do not
+  boot Android with potentially unwiped RAM.
 - Seed generation: prefer physical dice rolls or coin flips (or drawn
   words) over card-generated seeds.  Verify the written backup before
   loading the seed; memorize/check words in private (camera and display are
@@ -317,11 +343,11 @@ what remains accepted risk.
 |---|---|
 | Hardcoded PIN/anti-phishing HMAC key | N/A — goldfish has no device PIN or persistent state; card PIN is verified by the card over the secure channel. |
 | Trusting Android `/data` | Fixed by design — no `/data` mount or read in release; camd dev-file loads compile out; `/tmp` ramfs only. |
-| No chain of trust; Android can rewrite recovery; plain boot root/TWRP | Accepted hardware limit documented above; recommendations: dedicated unit, neutralize Android, external hash check via RAM-booted dev image. Release has no TWRP UI; phone image is bare. |
+| No chain of trust; Android can rewrite recovery; plain boot root/TWRP | Accepted hardware limit documented above; recommendations: dedicated unit, neutralize Android (optional mitigation: flash release to both `boot` and `recovery`), external hash check via RAM-booted dev image. Release has no TWRP UI; phone image is bare. |
 | SeedKeeper never authenticated / plaintext downgrade / card-only seed | Auth/secure-channel/plaintext/export-signature fixes carried in the C stack and `seedkeeper_card`; identification shows words + 16-hex ID + full SHA-256. Card trust and card-only entropy remain accepted per project invariant; documented. |
 | RAM wipe easy to sidestep | Marker armed at every start; power-off intercept + warm reboot into wipe boot; modules/RAM console off; supervisor exit + `INIT_ON_FREE`; PON shutdown programming; dev/prod kernels split. Crash/hard-reset/charger/dumper residuals documented. |
 | Seed randomness unchecked | Goldfish does not generate seed entropy locally (dice/coins/draw/card); no local RNG. Card entropy trust documented. |
-| Unified sighash taproot/script-hash gaps | Not applicable to this port's signing path: segwit-v0 ECDSA only; script code derived from descriptor claim; 166-vector gate; chain-separation risk documented. |
+| Unified sighash taproot/script-hash gaps | Not applicable to this port's signing path: segwit-v0 ECDSA only; script code derived from descriptor claim; 166-vector gate; XBT/BTC is the user's choice with explicit notification; replay caveat documented. |
 | Hygiene: memory scrubbing, NFC listen mode, logs, unpinned inputs | SeedKeeper scrubs PIN/secrets; NFC discovery is poll-only; release has no shell/ACM/selftest; pinned archives; remaining logs are non-secret trace values and UART console is quieted in release. |
 | 1a runtime check presented as verification | About/Analyze shows only Device and Recovery fingerprints, full SHA-256; wording says reference only and validation is via RAM-booted dev image; `device_verify.h` comment corrected. |
 | 1b words too short | 4 words are convenience only; full SHA-256 shown for Device/Recovery and card identify; docs require comparing full SHA-256, not words. |
@@ -377,6 +403,9 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs; two clean
   release builds after the G16 ignore-BCB update verified byte-identical
   2026-12-25 (`43f73c40…`, logical words `square kiwi need street`).
+  Manifest generation/signing and supply authenticity are delegated to
+  GitHub CI (workflow to be added); upstream build authenticity is out of
+  scope.
 - **G15:** startup SHA-256 self-test in `main_goldfish.cpp` (refuses to
   start on mismatch); dev `--selftest sha` passes on the Nexus 5 for
   legacy mbedTLS one-shot/streaming, PSA one-shot/streaming, and the plain
@@ -393,26 +422,32 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   `device_verify` accepts a test disk path and host tests cover bad header
   CRC, primary/backup mismatch, duplicate names, missing recovery, and
   missing chain partitions (all fail closed).
-- **Open:** signed manifests / independent reproduction result (G14),
-  release delivery test to `recovery`, and hardware verification of stale
-  BCB boot behavior (ignored by design; check normal boot, Vol+ gate
-  timeout, wipe boot on power-off and panic with stale `boot-recovery` /
-  `bootonce-bootloader` in `misc`).
+- **Open / hardware only:** release delivery test to `recovery` and hardware
+  verification of stale-BCB boot behavior (ignored by design; check normal
+  boot, Vol+ gate timeout, wipe boot on power-off and panic with stale
+  `boot-recovery` / `bootonce-bootloader` in `misc`).  GitHub CI workflow
+  for manifest signing/supply is a follow-up.  Audit code findings G1–G16 are
+  closed; accepted decisions: XBT/BTC notification sufficient, SeedKeeper
+  treatment sufficient, Android co-existence user choice (mitigation: flash
+  release to both `boot` and `recovery`), crash/unexpected-power-off
+  mitigation is a follow-up boot+power-off or forced-bootloader power-off.
 
 ## 6. Open items / audit notes
 
-- External audit still needs to cover upstream Goldfish core parsers and
-  third-party crypto/QR libraries (not fuzzed here), kernel drivers/camera
-  stack, and the hardware attack surface.
+- External audit still needs to cover upstream Goldfish core parsers,
+  third-party crypto/QR libraries (not fuzzed here), and kernel
+  drivers/camera stack.  Hardware/physical attacks and upstream build
+  authenticity are out of scope.
 - Reproducible release builds are verified locally on two clean builds
-  (`43f73c40…`, logical words `square kiwi need street`); independent
-  reproduction and signed manifests remain open; release trust is
-  manifest/hash based.
-- PlatformIO/toolchain dependency pinning remains a build-process hardening
-  (screenshots and host/e2e tests are reproducible in repeated runs).
-- Unified sighash chain separation is a specification question upstream.
-- Card trust (no pairing latch, card-only entropy for card-new) is an
-  accepted product decision recorded in the project invariants.
+  (`43f73c40…`, logical words `square kiwi need street`); manifest
+  generation/signing and supply authenticity are intended for GitHub CI
+  (workflow to be added).  Until then local manifests are unsigned and
+  release trust is manifest/hash based.
+- PlatformIO/toolchain dependency pinning is a build-process hardening to be
+  handled by CI/toolchain work (screenshots and host/e2e tests are
+  reproducible in repeated runs).
+- XBT/BTC selection and SeedKeeper card trust are accepted project decisions
+  (explicit warning; trusted card model); no further audit action.
 
 Verification pointers: build/dev commands in [`build.md`](build.md),
 camera pipeline in [`camera.md`](camera.md), architecture/deviation rationale
