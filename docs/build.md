@@ -12,9 +12,9 @@ live in the checkout's `artifacts/downloads/` (see `artifacts/README.md`,
 bash scripts/build-deps.sh        # pinned LVGL/libwally/mbedTLS/busybox
 bash scripts/build-sim.sh         # -> $GOLDFISH_NEXUS_TMP/artifacts/build/pio/sim/program
 bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
-bash scripts/run-sim.sh --shots   # 223 deterministic PPM frames
-bash scripts/run-tests.sh         # 182 Unity tests + SeedKeeper/nexus5 host suites
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 129 e2e
+bash scripts/run-sim.sh --shots   # 228 deterministic PPM frames
+bash scripts/run-tests.sh         # 183 Unity tests + SeedKeeper/nexus5 host suites
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 133 e2e
 ```
 
 The simulator's SeedKeeper card is virtual by default: an in-memory
@@ -89,7 +89,7 @@ images, live in `scripts/dev/` (see its README).
 ## Upstream tracking (submodule)
 
 `goldfish/` is a submodule of our fork (`eugenesan/goldfish`, branch
-`master`, based on `ea64363`) with getAlby/goldfish as fetch-only remote
+`master`, based on upstream `v0.6.0` (`1f3aa8b`)) with getAlby/goldfish as fetch-only remote
 `upstream` inside it.  Initialize a fresh clone with:
 
 ```sh

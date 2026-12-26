@@ -11,7 +11,7 @@ development reports live in `docs/archive/`.
 Project shape: `goldfish-nexus` is a **separate project** borrowing code and
 knowledge from kern-nexus, targeting the LG Nexus 5 as parallel bare images.
 `goldfish/` is a submodule of our fork `eugenesan/goldfish` (branch
-`master`, based on upstream `ea64363`); firmware work happens inside it
+`master`, based on upstream `v0.6.0` (`1f3aa8b`); firmware work happens inside it
 with normal git (rebase onto its `upstream` remote = getAlby/goldfish),
 the outer repo tracks only the gitlink.  Initialize a fresh clone with
 `scripts/setup-upstream.sh` (sparse+blobless) — never
@@ -53,8 +53,8 @@ Hard rules:
   three generated roots and preserves sibling artifacts.
 * Sim-first: use `scripts/build-sim.sh`, `scripts/run-sim.sh`,
   `scripts/run-tests.sh`, `scripts/run-e2e.sh`.  Current baseline is
-  182 Unity unit tests plus SeedKeeper/nexus5 host suites, 129 e2e tests
-  and 223 deterministic screenshot frames.
+  183 Unity unit tests plus SeedKeeper/nexus5 host suites, 133 e2e tests
+  and 228 deterministic screenshot frames.
 * Audit decisions (see `docs/security.md`): hardware/physical attacks and
   upstream build authenticity are out of scope; GitHub CI is the intended
   mechanism for manifest generation/signing/supply authenticity; XBT/BTC

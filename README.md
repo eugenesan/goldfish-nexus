@@ -1,7 +1,7 @@
 # goldfish-nexus
 
 A stateless Bitcoin signer for the LG Nexus 5, ported from
-[Goldfish](https://github.com/getAlby/goldfish) (upstream `ea64363`, MIT).
+[Goldfish](https://github.com/getAlby/goldfish) (upstream `v0.6.0` (`1f3aa8b`), MIT).
 [Goldfish](https://github.com/getAlby/goldfish) is a camera-based,
 native-segwit signer: seeds are created from dice rolls, coin flips or
 drawn words, transactions are scanned in as QR codes, reviewed on
@@ -85,10 +85,10 @@ git clone <this-repo> && cd goldfish-nexus
 bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless; NOT --recurse-submodules)
 bash scripts/build-deps.sh          # verify/fetch pinned archives into the checkout
 bash scripts/build-sim.sh           # build simulator -> /tmp/goldfish-nexus/artifacts/build/pio/sim/program
-bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (223 PPMs)
-bash scripts/run-tests.sh           # 182 Unity tests + SeedKeeper/nexus5 host suites
+bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (228 PPMs)
+bash scripts/run-tests.sh           # 183 Unity tests + SeedKeeper/nexus5 host suites
 PYTHON=$(bash scripts/setup-e2e.sh) \
-  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 129 e2e tests against the project sim
+  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 133 e2e tests against the project sim
 
 # Nexus 5 (shared ../linux kernel tree; dev image via fastboot boot, never flash boot)
 bash scripts/build-image.sh --dev

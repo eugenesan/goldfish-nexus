@@ -9,12 +9,12 @@ are in `archive/`.
 
 | | |
 |---|---|
-| upstream base | Goldfish `ea64363` via `goldfish/` submodule (fork `eugenesan/goldfish` master, MIT) |
+| upstream base | Goldfish `v0.6.0` (`1f3aa8b`) via `goldfish/` submodule (fork `eugenesan/goldfish` master, MIT) |
 | kernel | Linux **7.3 only**, `qcom-msm8974-7.3.y-wipe` rebased onto v7.3.11 (declared LTS through end of 2028), shared `../linux` tree |
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-bare-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-bare-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
-| host baseline | 182 Unity unit tests + SeedKeeper/nexus5 host suites, 129 e2e tests, 223 deterministic screenshot frames |
+| host baseline | 183 Unity unit tests + SeedKeeper/nexus5 host suites, 133 e2e tests, 228 deterministic screenshot frames |
 
 ## What works
 
@@ -53,9 +53,9 @@ are in `archive/`.
 bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless)
 bash scripts/build-deps.sh
 bash scripts/build-sim.sh
-bash scripts/run-tests.sh                    # 182 Unity + SeedKeeper/nexus5 host tests
-bash scripts/run-sim.sh --shots              # 223 deterministic frames
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 129 e2e
+bash scripts/run-tests.sh                    # 183 Unity + SeedKeeper/nexus5 host tests
+bash scripts/run-sim.sh --shots              # 228 deterministic frames
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 133 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
 /init --selftest sha                         # SHA-256 mbedTLS/PSA/fallback vectors
