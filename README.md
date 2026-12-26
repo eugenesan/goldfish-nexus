@@ -13,9 +13,11 @@ image stays untouched and remains the default boot; goldfish-nexus
 ships parallel dev/release images (`goldfish-nexus-{dev,release}.img`).
 
 On the phone, a release image lives in the `recovery` partition by default:
-hold Volume Up while powering on to start the signer; a plain power-on
-boots Android normally. Dev images are RAM-booted over fastboot for testing
-and are never flashed to `boot`.
+hold Volume Up while powering on and keep holding through the ~3 s startup
+gate (the backlight intensity change is the boot cue; the gate opens about
+0.9 s later) to start the signer; a plain power-on boots Android normally.
+Dev images are RAM-booted over fastboot for testing and are never flashed
+to `boot`.
 
 ## Screenshots
 
@@ -65,8 +67,9 @@ Captured from the Nexus 5 dev image (release images share the same UI).
   by camera QR codes and the screen.
 - No signer-side RNG for seeds: entropy comes from the user's rolls,
   flips and draws, or from the SeedKeeper card's own generator (card-new
-  uses the card generator only; the device CRNG is used only for
-  secure-channel session crypto, never mixed into seed entropy).
+  uses the card generator only; the Qualcomm hardware RNG `/dev/hwrng` is
+  used only for secure-channel session crypto and blinding, never mixed into
+  seed entropy).
 - Delivery safety: dev images are `fastboot boot`ed only (never
   flashed to `boot`); release images go to `recovery` only, and the
   delivered signer is started only from a complete power-off with USB
@@ -113,7 +116,7 @@ gh attestation verify goldfish-nexus-release.img.manifest --repo eugenesan/goldf
 # install on the phone (default delivery: recovery only; never flash a dev image)
 fastboot flash recovery goldfish-nexus-release.img
 # to try without flashing:
-fastboot boot goldfish-nexus-release.img    # hold Vol+ during the startup gate
+fastboot boot goldfish-nexus-release.img    # hold Vol+ through the ~3 s startup gate
 ```
 
 GitHub Releases also contain the manifest and `SHA256SUMS`; the workflow
@@ -149,22 +152,19 @@ fastboot boot artifacts/goldfish-nexus-dev.img
   screenshot runs (compared with `diff`);
 - checks out the kernel branch at the commit pinned in
   `components/nexus5/kernel-commit` plus the goldfish submodule;
-- classifies version tags: final tags matching `v?X.Y.Z` (for example
-  `v1.2.3` or `1.2.3`) build twice on separate fresh runners with ccache
-  disabled and compare image/manifest/SHA256SUMS byte-for-byte before
-  publishing; pre-release tags such as `v6.0.0-rc2` and manual runs build
-  once with ccache enabled and are **not reproducibility-gated**; malformed
-  version tags fail the classifier;
+- validates version tags (`v?X.Y.Z` final or `v?X.Y.Z-pre` pre-release);
+  malformed tags fail;
 - installs the pinned Ubuntu 26.04 snapshot toolchain
-  (`scripts/ci-release-toolchain.sh`) identically in each release runner, so
-  parallel apt installs cannot pull different compiler/binutils/make/python
-  packages;
-- cross-checks manifest and image SHA-256, attests the exact compared bytes,
-  uploads `goldfish-nexus-release.img`, its manifest and `SHA256SUMS`, and
-  creates GitHub build-provenance attestations with actions pinned by commit
-  hash;
-- on a version tag, publishes a GitHub Release.  The manifest records exact
-  gcc/ld/make/python versions for matching local builds.
+  (`scripts/setup-toolchain.sh`) in the release runner;
+- builds the release image once with `--clean --release` and ccache enabled,
+  cross-checks manifest and image SHA-256, attests the built bytes, uploads
+  `goldfish-nexus-release.img`, its manifest and `SHA256SUMS`, and creates
+  GitHub build-provenance attestations with actions pinned by commit hash;
+- on a version tag, publishes a GitHub Release marked **Pre-release** pending
+  local validation.  To validate a CI artifact,
+  build the same tag/commits locally with the same pinned toolchain and
+  compare the image SHA-256 and logical hash with the CI image/manifest; the
+  manifest records exact gcc/ld/make/python versions.
 
 `bash scripts/run-sim.sh` opens the interactive 240×320 X11 window
 (set `DISPLAY`). Builds use the pinned PlatformIO venv from
@@ -188,7 +188,7 @@ c. Flash the verified release image to `recovery` and/or `boot` (default:
    the recommended mitigation when choosing to remove co-installed Android).
    Never flash a dev image.
 d. `fastboot boot` the verified release image from the trusted host for the
-   measurement (hold Volume Up during the startup gate); a running installed
+   measurement (hold Volume Up through the ~3 s startup gate); a running installed
    image can only be tamper-evidence.  CI does not publish a dev image, so do
    not substitute one here.
 e. Open Menu → About (Analyze Device): confirm `Recovery (logical)` matches
@@ -209,9 +209,16 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
 
 ### Day-to-day safety
 - Start the signer only from a complete power-off with USB disconnected:
-  hold Volume Up while powering on.  Do not enter it from a running or
-  crashed Android or from charger boot.  A missed Vol+ gate powers off
-  safely (release wipe path) instead of rebooting into a boot loop.
+  hold Volume Up while powering on and keep it held through the ~3 s
+  startup gate.  The backlight intensity change is the boot cue; the gate
+  opens about 0.9 s later, and Home appears about 1.5 s after Vol+ is
+  accepted.  Do not enter it from a running or crashed Android or from
+  charger boot.  A missed gate does not reboot into `boot`: it requests
+  `POWER_OFF`, and the release kernel performs the warm-reboot wipe cycle
+  (wipe, sampled verification, LED blink) and powers off.  With the release
+  only in `recovery`, a plain power-on boots Android; with the release in
+  both `boot` and `recovery`, a missed gate looks like a brief power-off,
+  not the signer.
 - Power off from the menu (or let the session timeout fire; default 300 s)
   and disconnect USB first.  The screensaver (default 60 s) blanks the
   screen but is not a lock; there is no device PIN and the seed stays in

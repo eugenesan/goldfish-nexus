@@ -4,7 +4,8 @@ Read this first in a new session.  Hard rules are in `AGENTS.md`;
 build/device recipes are in `build.md`, the camera pipeline in
 `camera.md`, the security model/secure-use guide in `security.md`,
 and architecture/design decisions plus upstream snapshot/deviations
-in `design.md`.  Historical bootstrap and early development reports
+in `design.md`; the failsafe RAM-wipe hardware test report is in
+`security.md` §7.  Historical bootstrap and early development reports
 are in `archive/`.
 
 | | |
@@ -13,7 +14,7 @@ are in `archive/`.
 | kernel | Linux **7.3 only**, [`qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe) rebased onto v7.3.11 (declared LTS through end of 2028), cloned as `../linux` or `KERNEL_TREE` |
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-dev.img` (`fastboot boot` only; never flash `boot`) |
-| release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified; camera/SeedKeeper/battery hardware-validated; delivery-flash test still pending) |
+| release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified; camera/SeedKeeper/battery and recovery delivery/power-off hardware-validated; see `security.md` §7) |
 | host baseline | 183 Unity unit tests + SeedKeeper/nexus5 host suites, 136 e2e tests, 228 deterministic screenshot frames |
 
 ## What works
@@ -31,11 +32,42 @@ are in `archive/`.
   not accept, and a different card is refused then offered for checking.
   PIN entry reuses the just-checked open secure session (no slow card
   re-identify); hardware card info/secrets flows tested with a real card
-  and SeedKeeper flows validated in the release image (2026-12-26).
+  and SeedKeeper flows validated in the release image (2026-12-26).  The
+  target Qualcomm hardware RNG node `/dev/hwrng` (`qcom_hwrng`) is present
+  and readable (32-byte read validated 2026-12-26) for secure-channel
+  session randomness/blinding.
 - Battery/charger: MAX17040/BQ24190/PM8941 SMBB/extcon drivers are explicit
   in both kernel configs and enforced by the kernel build gate (release
   config trim cannot silently drop the battery indicator again); battery
   indicator/charger validated in the release image (2026-12-26).
+- Crash->wipe: release panic notifier arms the RAM marker, writes pre-mapped
+  IMEM recovery reason and drops QCOM PS_HOLD directly (PMIC type WARM_RESET
+  armed with marker), avoiding blocking restart code in atomic context.
+  Hard/soft-lockup detectors are enabled with panic-on-lockup (hardlockup via
+  the hrtimer-interrupt buddy detector; no hardware watchdog driver needed),
+  so a stuck CPU reaches the same panic notifier.  Hardware-validated
+  2026-12-26: bootloader-reason direct reset returned to fastboot; sysrq
+  panic warm-reset into the recovery wipe image, wiped, sampled-verified,
+  blinked and powered off; hrtimer hard-IRQ panic warm-reset to fastboot;
+  `local_irq_disable` hang detected by the buddy hardlockup detector (NMI
+  timeout -> panic -> direct warm reset to fastboot); hard-lockup ->
+  recovery-partition wipe end-to-end also passed (lockup, panic marker,
+  recovery release wipe, sampled verification, blink, clean powerdown).
+  Dev-only `/sys/kernel/wipe/test` triggers are behind
+  `CONFIG_QCOM_RAM_WIPE_TEST_TRIGGER` (off in shipped configs).
+- Stale BCB, hardware-verified 2026-12-26: stale `boot-recovery` is honored
+  persistently by LK — normal boot enters the recovery release image (Vol+
+  passes the gate and clean UI power-off wipes); without Vol+ the gate
+  timeout wipes and powers off once without USB; with USB attached the
+  charger boot path re-enters recovery and repeats the gate-timeout/wipe
+  cycle until USB is removed or the first 2 KiB of `misc` is cleared.  Stale
+  `bootonce-bootloader` is logged as a recovery command but LK neither enters
+  fastboot nor clears it; normal boot falls through to the boot partition
+  (stock Android), while recovery reboot reasons (power-off, gate timeout,
+  panic) take precedence and still boot the recovery wipe image.  Panic with
+  either stale command wrote the marker and completed recovery wipe +
+  verification + blink + powerdown.  `misc+0x4010` lock byte stayed `01`;
+  first 2 KiB cleared and verified zero afterwards.
 - Camera (see `camera.md`): native 1080x1080 preview blitted straight
   to fb0, background native-frame QR decode, AE/AF trigger, written-word
   still/band reading.  User-verified live preview feel; the camera page
@@ -54,9 +86,14 @@ are in `archive/`.
   icon + bolt at the top-left of Home/Wallet (no % there; % on About
   and the power-off page).  About shows Device fingerprint, Recovery
   (logical), and Boot (logical) and uses the documented device-state
-  wording.  A missed Vol+ gate powers off (release wipe path) instead of
-  rebooting into boot, preventing boot loops when the signer is installed
-  to both boot and recovery.
+  wording.  The release startup gate is a 3 s window anchored at PID 1 setup
+  (~0.9 s after the backlight intensity-change cue; Home ~1.5 s after Vol+
+  accepted).  A missed Vol+ gate requests `POWER_OFF`; the release kernel
+  warm-reboots through the recovery wipe image (wipe, verification, blink)
+  and powers off, never restarting the boot partition, preventing boot loops
+  when the signer is installed to both boot and recovery.  An uninitiated
+  plain boot looks like broken/absent recovery (or Android when only
+  `recovery` is replaced).
 
 ## Verification recipes
 
@@ -80,52 +117,53 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   the 240x426 logical UI scaled 4.5x to fill the panel (elements large
   but accepted for now; mild gray-font fringing on hardware).
 - Security audits (see `security.md` and `archive/`): first-review G1–G16
-  closed.  Follow-up review (archive/security-review-followup-2026-12-25.md):
+  closed.  Security testing report (archive/security-test-report-2026-12-26.md):
   F1 card acceptance and F2 release camera `AF_UNIX` fixed; F3 GPT
   partition-name alias fixed (bootloader-disassembly-confirmed;
   bootloader-compatible UTF-16/terminator duplicate checks protect both
-  boot and recovery; two host tests added); F4 crash-wipe documented
-  mitigation (second wipe boot
-  with a few quick completion blinks; another firmware boot+power-off or
-  Vol-+Power bootloader Power off without charger; flash release to both
-  `boot` and `recovery` so Android cannot start); F5 CI hardened (pinned
-  kernel commit; pinned Ubuntu 26.04 snapshot toolchain script; final
-  `v?X.Y.Z` tags build twice on fresh runners with ccache disabled and
-  compare bytes, RC/manual build once with ccache and are not gated;
-  malformed tags fail; actions pinned by SHA; numeric version tags); F6
+  boot and recovery; two host tests added); F4 crash-wipe direct panic
+  reset implemented and hardware-validated (pre-mapped IMEM recovery reason
+  + QCOM PS_HOLD drop, PMIC type WARM_RESET at arming; sysrq panic -> warm
+  recovery wipe boot with completion blink/powerdown; manual backstop and
+  both-partition install remain documented); F5 CI hardened (pinned
+  kernel commit; pinned Ubuntu 26.04 snapshot toolchain script; single
+  clean build per release with ccache enabled, validated by comparing local
+  clean build hash/logical words with CI artifact; malformed tags fail;
+  actions pinned by SHA; numeric version tags); F6
   wording/docs corrected; F7 early Cancel and
   leftover `goldfish-temp` notice fixed.  Release camera, SeedKeeper and
-  battery/charger validation passed on hardware (2026-12-26).  `v0.6.0-rc0`
-  must not be used with real cards or funds; publish a new release from this
-  tree.
+  battery/charger validation passed on hardware (2026-12-26).  Final round-3
+  review (archived report, reviewed outer `b17478a` / goldfish `6c39671` /
+  kernel `19bb92a`) confirmed the F4 crash->wipe failsafe, SeedKeeper RNG
+  hardening, 3 s startup gate and CI approach with no new findings.
+  `v0.6.0-rc0` must not be used with real cards or funds; publish a new
+  release from this tree.
   Accepted decisions: XBT/BTC notification sufficient; SeedKeeper treatment
   sufficient; Android co-existence user choice (mitigation: flash release to
   both `boot` and `recovery`); hardware/physical attacks and upstream build
   authenticity out of scope.  GitHub CI (`.github/workflows/ci.yml`) runs
-  host tests/e2e/screenshots against the pinned kernel commit; final
-  `v?X.Y.Z` tags install the pinned Ubuntu snapshot toolchain, build the
-  release image twice on separate fresh runners with ccache disabled and
-  compare image/manifest/SHA256SUMS bytes before attesting the exact compared
-  bytes/publishing, while RC/manual runs build once with ccache and are not
-  reproducibility-gated; uploads image/manifest/SHA256SUMS and attests build
-  provenance via GitHub artifact attestations; push the outer, goldfish, and
-  kernel commits before the workflow can fetch them.
+  host tests/e2e/screenshots against the pinned kernel commit; the release
+  job installs the pinned Ubuntu snapshot toolchain, builds the release image
+  once with ccache enabled, attests/uploads image/manifest/SHA256SUMS, and
+  publishes tag builds as GitHub Pre-releases pending local validation.
+  Validation is by comparing a clean local build of the
+  same tag/commits with the CI image SHA-256 and logical hash; push the outer,
+  goldfish, and kernel commits before the workflow can fetch them.
   Kernel branch rebased onto stable v7.3.11; goldfish firmware rebased onto
   upstream v0.6.0 (scanner outline + Seed ready Test backup/Use now adopted).
   Device smoke-test passed before the follow-up fixes (7.3.11 uname, SHA-256
   self-test 0 failures, 166/166 unified vectors, GPT verify ok).  183 Unity,
   136 e2e, 228 deterministic screenshots.  Reproducible release builds after
-  both rebases verified 2026-12-25; after the follow-up, battery and
-  SeedKeeper fixes two clean builds verified (`e31e84dc…`, logical words
-  `congress lucky habit rare`, outer `8ea583b`, goldfish `bf81ab5`,
-  kernel `e769008`).
-  Hardware validated on release 2026-12-26: camera scanning with
-  `CONFIG_UNIX=y`, SeedKeeper, and battery/charger.  Remaining hardware only:
-  release delivery to `recovery` (only when told; dev flow remains
-  `fastboot boot`), power-off wipe second boot with a few quick completion
-  blinks, forced crash/panic wipe, and stale-BCB boot verification with
-  `boot-recovery` / `bootonce-bootloader` contents; clear only the first
-  2 KiB of `misc` once from dev/TWRP if needed (never erase the whole
+  both rebases verified 2026-12-25; after the lockup-recovery, hardware-RNG,
+  toolchain-config and 3 s-gate changes two clean builds verified 2026-12-26
+  (`9410600a…`, full `9410600a293fb42b114d69179cd42362a47118a8dfad154f24733bf32496dd36`, logical words `term also tip divorce`, outer
+  `4b5b4c3`, goldfish `6c39671`, kernel `19bb92a`).
+  Hardware validated 2026-12-26: camera scanning with `CONFIG_UNIX=y`,
+  SeedKeeper, battery/charger, release delivery in `recovery`, clean release
+  power-off/wipe, panic direct-reset -> recovery wipe boot, hard-IRQ panic
+  and hard-lockup direct resets, hard-lockup -> recovery wipe end-to-end,
+  stale-BCB behavior, and `/dev/hwrng` reads.  Clear only the first 2 KiB of
+  `misc` once from dev/TWRP if a stale BCB is present (never erase the whole
   partition; the lock byte is at `+0x4010`).
 - Real-card UI load/new/save/delete end-to-end on a card with a
   disposable secret (existing card secrets must not be deleted).
@@ -134,7 +172,7 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
 - Optional: Unity/e2e dependency hash pinning; screenshot PNG conversion;
   digest-pinned base runner image for exact local reproduction (manifest
   records exact toolchain versions; release runners already use the pinned
-  Ubuntu snapshot toolchain via `scripts/ci-release-toolchain.sh`).
+  Ubuntu snapshot toolchain via `scripts/setup-toolchain.sh`).
 - camd.c still carries kern-nexus's compiled-out 3.4 transport branches
   (`CAMD_V4L2=1` always on 7.3); removing them is cosmetic and was not
   worth the regression risk.

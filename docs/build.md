@@ -40,36 +40,177 @@ an existing PlatformIO.  Non-build callers can set
 `.github/workflows/ci.yml` runs only on version tag pushes (`v*` or numeric like `0.0.1-rc1`) and manual dispatch (not on every branch push or PR):
 - `host`: sparse `goldfish` checkout, simulator build, host unit and e2e
   suites, and two deterministic screenshot runs compared with `diff`;
-- `classify`: final release tags matching `v?X.Y.Z` (e.g. `v1.2.3` or
-  `1.2.3`) select two isolated builds with ccache disabled; pre-release tags
-  such as `v6.0.0-rc2` and manual runs select one build with ccache enabled
-  and are **not reproducibility-gated**; malformed version tags fail.
 - `release-image`: clones `eugenesan/linux-msm8974` branch
   `qcom-msm8974-7.3.y-wipe`, verifies its HEAD matches the pinned commit in
-  `components/nexus5/kernel-commit`, runs `scripts/ci-release-toolchain.sh`
-  to install the pinned Ubuntu 26.04 snapshot toolchain, builds
-  `--clean --release` per matrix entry on a fresh runner, checks manifest vs
-  image SHA-256, uploads `goldfish-nexus-release.img`, its `.manifest`, and
-  `SHA256SUMS`, and creates GitHub build-provenance attestations.  For final
-  tags the matrix produces two independent artifacts; a separate `publish`
-  job compares image, manifest and `SHA256SUMS` byte-for-byte and attests the
-  exact compared bytes from build 1 before uploading/publishing.  Actions
+  `components/nexus5/kernel-commit`, runs `scripts/setup-toolchain.sh`
+  (pins in `scripts/setup-toolchain.conf`;
+  `scripts/setup-toolchain.sh --update` refreshes snapshot/package pins) to
+  install the pinned Ubuntu 26.04 snapshot toolchain, validates the
+  version tag (`v?X.Y.Z` or `v?X.Y.Z-pre`), builds `--clean --release` once
+  with ccache enabled, checks manifest vs image SHA-256, attests the built
+  bytes, uploads `goldfish-nexus-release.img`, its `.manifest`, and
+  `SHA256SUMS`, and creates GitHub build-provenance attestations.  Actions
   are pinned by commit hash in the workflow.  Tag pushes (including numeric
-  tags like `0.0.1-rc1`) also create a GitHub Release; target version
-  detection accepts both `v*` and numeric tags.  Pre-release/manual artifacts
-  are not reproducibility-gated and may use ccache.  Verify a downloaded artifact with
+  tags like `0.0.1-rc1`) create a GitHub Release marked **Pre-release**
+  pending local validation; target version detection accepts both `v*` and
+  numeric tags.  Validation is by comparing
+  a local clean build of the same tag/commits (with the same pinned
+  toolchain) against the CI artifact's image SHA-256 and logical hash.
+  Verify a downloaded artifact with
   `gh attestation verify goldfish-nexus-release.img --repo eugenesan/goldfish-nexus`
   (and likewise for the manifest/SHA256SUMS) plus `sha256sum -c SHA256SUMS`.
   The workflow needs the current outer, goldfish fork, and kernel branch
   commits pushed so it can fetch them.  The manifest records exact
   gcc/ld/make/python versions.  Release runners install the pinned Ubuntu
-  26.04 snapshot toolchain (`scripts/ci-release-toolchain.sh`, snapshot
+  26.04 snapshot toolchain (`scripts/setup-toolchain.sh`, snapshot
   `20261225T000000Z` and explicit package versions); the base runner image
   itself is not digest-pinned, so for local reproduction run
-  `bash scripts/ci-release-toolchain.sh` on Ubuntu 26.04 (or match its
-  package versions).  `CCACHE_DISABLE=1` is used only by CI's final-tag
-  reproducible jobs; local builds may use ccache normally.  `v0.6.0-rc0` is
-  not for use; publish a new release after hardware validation.
+  `bash scripts/setup-toolchain.sh` on Ubuntu 26.04 (or match its
+  package versions).  To move the pin forward when Ubuntu packages update,
+  run `bash scripts/setup-toolchain.sh --update` (refreshes
+  `scripts/setup-toolchain.conf` from a fresh snapshot; review/install with
+  `bash scripts/setup-toolchain.sh`).  Both CI and local builds use ccache
+  normally; no cache-disable or duplicate-build gate is used.  `v0.6.0-rc0` is not for
+  use; publish a new release after hardware validation.
+
+## Release process (exact steps)
+
+A release is an outer-repository **version tag** whose commits are already
+pushed.  The tag push triggers `.github/workflows/ci.yml`; a normal branch push
+does not run CI.  Prepare and test the tag-versioned build locally **before**
+pushing anything; do not publish or deliver an image until the CI pre-release
+has passed the local-vs-CI hash check (and hardware validation for
+release-affecting changes).
+
+1. **Freeze and run local preflight (no push yet).**
+   ```sh
+   git status --short
+   git -C goldfish status --short
+   git -C ../linux status --short
+   git -C ../linux branch --show-current
+   git -C ../linux rev-parse HEAD
+   cat components/nexus5/kernel-commit
+   ```
+   All three trees must be clean, the kernel branch must be
+   `qcom-msm8974-7.3.y-wipe`, and its HEAD must equal
+   `components/nexus5/kernel-commit` (`scripts/env.sh` enforces branch tip and
+   pin).  Run the local gates:
+   ```sh
+   bash scripts/build-sim.sh
+   bash scripts/run-tests.sh
+   PY="$(bash scripts/setup-e2e.sh)"; PYTHON="$PY" bash scripts/run-e2e.sh -q
+   bash scripts/run-sim.sh --shots /tmp/opencode/shots-a
+   bash scripts/run-sim.sh --shots /tmp/opencode/shots-b
+   diff -r /tmp/opencode/shots-a /tmp/opencode/shots-b
+   bash scripts/setup-toolchain.sh   # pinned Ubuntu 26.04 toolchain if not installed
+   ```
+   Hardware-validate release-affecting changes (see `security.md` §7 for the
+   failsafe-wipe matrix) before creating the release tag.
+
+2. **Create the tag locally and test the exact tag-versioned candidate (still
+   no push).**
+   The tag must match `v?X.Y.Z` or `v?X.Y.Z-<suffix>` (for example
+   `v0.6.1-rc1`, `v0.6.1`, or `0.6.1-rc1`); do not reuse the withdrawn
+   `v0.6.0-rc0`.  Annotated tags are recommended (`git tag -a … -m …`), but a
+   lightweight `git tag vX.Y.Z-rc1` also works; annotation is only tag metadata
+   and does not control CI — **pushing the tag to `origin` is what triggers
+   CI**.
+   ```sh
+   git tag -a vX.Y.Z-rc1 -m "goldfish-nexus vX.Y.Z-rc1"
+   bash scripts/build-image.sh --clean --release   # version.h derives from the local tag
+   python3 scripts/image-fingerprint.py artifacts/goldfish-nexus-release.img
+   ```
+   Run the clean release build twice: the two images must match byte-for-byte
+   (ccache stays enabled).  Record the expected image SHA-256 and logical
+   words; these are the reference for the CI comparison in step 6.  Optionally
+   hardware-check this exact candidate without flashing:
+   ```sh
+   fastboot boot artifacts/goldfish-nexus-release.img   # hold Vol+ through the 3 s gate
+   ```
+   Do **not** push or tag remotely if any local test or build fails.  (Building
+   before step 3 is important because `version.h` embeds `git describe` output:
+   a pre-tag build has a different version string/hash than the tag build.)
+
+3. **Only after local checks pass, push source commits and the tag.**
+   CI fetches all three repositories remotely:
+   ```sh
+   git -C ../linux push eugenesan qcom-msm8974-7.3.y-wipe
+   git -C goldfish push origin master
+   git push origin master
+   git push origin vX.Y.Z-rc1
+   ```
+   The outer gitlink commit for `goldfish/` must be pushed to the fork, and
+   the kernel branch tip must be the pinned commit; CI clones the kernel branch
+   with `--depth 1` and fails if `HEAD != kernel-commit`.  Only the tag push
+   starts CI; `workflow_dispatch` can run a build-only preflight (it uploads
+   the artifact but does not create a release):
+   ```sh
+   gh workflow run ci.yml --ref master
+   ```
+
+4. **Wait for CI (`host` then `release-image`).**
+   - `host`: sparse goldfish checkout, simulator build, 183 Unity + host
+     suites, 136 e2e tests, two 228-frame screenshot runs compared with
+     `diff`.
+   - `release-image`: installs `scripts/setup-toolchain.sh` (pins in
+     `scripts/setup-toolchain.conf`), clones the kernel branch and checks the
+     pinned HEAD, validates the tag, runs `scripts/build-image.sh --clean
+     --release` **once** with ccache enabled, writes image + manifest +
+     `SHA256SUMS`, checks manifest/image SHA-256 equality, creates GitHub
+     build-provenance attestations, uploads the `goldfish-nexus-release`
+     artifact, and on a tag runs `gh release create ... --prerelease`.
+   ```sh
+   gh run list --workflow ci.yml --limit 5
+   gh run watch <run-id>
+   ```
+
+5. **Download and verify the CI pre-release artifact.**
+   ```sh
+   mkdir -p dist
+   gh release download vX.Y.Z-rc1 --dir dist
+   (cd dist && sha256sum -c SHA256SUMS)
+   for f in goldfish-nexus-release.img \
+            goldfish-nexus-release.img.manifest SHA256SUMS; do
+     gh attestation verify "dist/$f" --repo eugenesan/goldfish-nexus
+   done
+   ```
+
+6. **Compare the CI artifact with the local tag build from step 2.**
+   ```sh
+   sha256sum artifacts/goldfish-nexus-release.img dist/goldfish-nexus-release.img
+   python3 scripts/image-fingerprint.py artifacts/goldfish-nexus-release.img dist/goldfish-nexus-release.img
+   cat artifacts/goldfish-nexus-release.img.manifest dist/goldfish-nexus-release.img.manifest
+   ```
+   Compare the local image SHA-256 **and** logical hash/words against the CI
+   artifact/manifest, and compare manifest commit IDs (`outer_commit`,
+   `goldfish_commit`, `kernel_commit`) and recorded toolchain versions.  A
+   mismatch means do not release.  (The local and CI builds use separate ccache
+   stores; ccache remains enabled in both.)
+
+7. **Deliver and hardware-check the exact validated release, then promote.**
+   Test the exact validated CI release image without flashing first (never
+   flash a dev image):
+   ```sh
+   fastboot boot goldfish-nexus-release.img   # hold Vol+ through the 3 s gate
+   ```
+   For delivery, only when told, flash the **release** image to `recovery`
+   (default) or both `boot` and `recovery` (recommended mitigation when the
+   user chooses Android co-existence):
+   ```sh
+   fastboot flash recovery goldfish-nexus-release.img
+   # optional mitigation: fastboot flash boot goldfish-nexus-release.img
+   ```
+   Compare About `Recovery (logical)` (and `Boot (logical)` when installed
+   there) against the manifest logical SHA-256; record the Device fingerprint.
+   CI always publishes tags as **Pre-release** pending these checks.  Once
+   steps 5–7 pass:
+   ```sh
+   gh release edit vX.Y.Z-rc1 --prerelease=false
+   ```
+   (Or untick **Pre-release** on the GitHub Release page.)  If CI or validation
+   fails, do not promote and do not overwrite/reuse the failed tag or artifact;
+   fix the issue and create a new version tag (and a fresh pre-release).  Never
+   retag a validated release.
 
 ## Nexus 5 target (Linux 7.3 only)
 
@@ -99,12 +240,12 @@ outer/goldfish/kernel commit IDs, kernel config variant, `SOURCE_DATE_EPOCH`
 and toolchain identity/versions (gcc/ld/make/python); non-clean builds skip
 the manifest.  Deterministic kernel timestamp/user/host, initramfs mtimes
 (`gen_init_cpio -t`) and `gzip -9n` are used for reproducibility.  For a
-reproducible release check use `bash scripts/ci-release-toolchain.sh` (or an
+reproducible release check use `bash scripts/setup-toolchain.sh` (or an
 environment matching the manifest toolchain) and
-`bash scripts/build-image.sh --clean --release` (ccache is fine locally; CI
-sets `CCACHE_DISABLE=1` only for final-tag reproducibility jobs).  Compare
-a flashed image against its published manifest (full SHA-256; see
-`security.md`).  Release boot cmdline is quiet (`loglevel=3`, no
+`bash scripts/build-image.sh --clean --release` (ccache is used normally).
+To validate a CI release, compare the local clean-build image SHA-256 and
+logical hash against the CI artifact/manifest.  Compare a flashed image
+against its published manifest (full SHA-256; see `security.md`).  Release boot cmdline is quiet (`loglevel=3`, no
 earlycon) and the release kernel disables DEVMEM/DEVPORT/DEBUG_FS with
 usercopy/slab/dmesg hardening; the dev kernel keeps dev interfaces.
 Dev images include the bare serial shell, busybox, `--selftest`
@@ -113,7 +254,14 @@ Dev images include the bare serial shell, busybox, `--selftest`
 flow commands) and a three-endpoint ACM gadget (shell / transfer /
 log; see `scripts/dev/README.md`).  The dev kernel is the no-wipe
 variant (`7.3-dev.config`: no poweroff-wipe intercept); release keeps
-`7.3.config`.  The session timeout defaults to off in dev builds.  Start the delivered signer only from a complete
+`7.3.config`.  Both configs enable hard/soft-lockup detection with
+panic-on-lockup; temporarily setting `CONFIG_QCOM_RAM_WIPE_ON_POWEROFF=y`
+and `CONFIG_QCOM_RAM_WIPE_TEST_TRIGGER=y` exposes dev-only
+`/sys/kernel/wipe/test` (`irq` = panic from hrtimer hard-IRQ context,
+`hang` = spin with local IRQs disabled) for lockup/panic hardware tests.
+The session timeout defaults to off in dev builds.  Release builds use a
+3 s Vol+ startup gate (`goldfish_bare.gate_ms=<n>` or `GF_BARE_GATE_MS`
+can override it for diagnostics).  Start the delivered signer only from a complete
 power-off with USB disconnected; heavy dev uses no-wipe kernels.
 
 Returning a running dev device to fastboot: clear the wipe marker
