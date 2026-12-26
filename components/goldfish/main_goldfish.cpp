@@ -121,6 +121,8 @@ static void ui_cmd_run(char *line) {
     ui_dev_set_preview_ms((unsigned)atoi(arg));
 #endif
     return;
+  } else if (strcmp(cmd, "scroll") == 0 && arg) {
+    ui_dev_scroll(atoi(arg));
   } else if (strcmp(cmd, "seed_entry") == 0 && arg) {
     int method = atoi(arg);
     int words = save ? atoi(save) : 24;
