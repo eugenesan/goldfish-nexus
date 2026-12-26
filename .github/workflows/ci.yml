@@ -1,0 +1,167 @@
+name: CI
+
+on:
+  push:
+    branches: [ master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOLDFISH_NEXUS_TMP: ${{ github.workspace }}/.gf-build
+  CCACHE_DIR: ${{ github.workspace }}/.gf-build/ccache
+  LC_ALL: C
+
+jobs:
+  host:
+    name: Host tests (sim, unit, e2e, screenshots)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout outer repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake curl git pkg-config \
+            libx11-dev python3 python3-venv python3-pip \
+            bzip2 gzip xz-utils unzip cpio ccache
+
+      - name: Checkout goldfish submodule (sparse)
+        run: bash scripts/setup-upstream.sh
+
+      - name: Cache pinned downloads and ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            artifacts/downloads
+            .gf-build/ccache
+          key: deps-${{ runner.os }}-${{ hashFiles('scripts/env.sh', 'scripts/setup-pio.requirements', 'goldfish/firmware/platformio.ini', 'goldfish/firmware/e2e/requirements.txt') }}
+
+      - name: Build simulator
+        run: bash scripts/build-sim.sh
+
+      - name: Host unit tests
+        run: bash scripts/run-tests.sh
+
+      - name: E2E tests
+        run: |
+          PY="$(bash scripts/setup-e2e.sh)"
+          PYTHON="$PY" bash scripts/run-e2e.sh -q
+
+      - name: Deterministic screenshots
+        run: |
+          bash scripts/run-sim.sh --shots "$RUNNER_TEMP/shots-a"
+          bash scripts/run-sim.sh --shots "$RUNNER_TEMP/shots-b"
+          diff -r "$RUNNER_TEMP/shots-a" "$RUNNER_TEMP/shots-b"
+          echo "screenshots: $(find "$RUNNER_TEMP/shots-a" -name '*.ppm' | wc -l) deterministic frames"
+
+  release-image:
+    name: Release image, manifest, provenance
+    needs: host
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout outer repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install ARM/kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake curl git pkg-config ccache \
+            gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6-dev-armhf-cross \
+            bc bison flex libssl-dev libelf-dev libncurses-dev \
+            python3 python3-venv python3-pip \
+            bzip2 gzip xz-utils unzip cpio
+
+      - name: Checkout goldfish submodule (sparse)
+        run: bash scripts/setup-upstream.sh
+
+      - name: Checkout shared Linux 7.3 kernel tree
+        env:
+          KERNEL_REPO: https://github.com/eugenesan/linux-msm8974.git
+          KERNEL_BRANCH: qcom-msm8974-7.3.y-wipe
+        run: |
+          git clone --depth 1 --single-branch --branch "$KERNEL_BRANCH" \
+            "$KERNEL_REPO" "$GOLDFISH_NEXUS_TMP/linux"
+          echo "KERNEL_TREE=$GOLDFISH_NEXUS_TMP/linux" >> "$GITHUB_ENV"
+          git -C "$GOLDFISH_NEXUS_TMP/linux" log -1 --oneline
+
+      - name: Cache pinned downloads and ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            artifacts/downloads
+            .gf-build/ccache
+          key: deps-${{ runner.os }}-${{ hashFiles('scripts/env.sh', 'scripts/setup-pio.requirements', 'goldfish/firmware/platformio.ini', 'goldfish/firmware/e2e/requirements.txt') }}
+
+      - name: Build release image (clean)
+        run: bash scripts/build-image.sh --clean --release
+
+      - name: Stage release artifacts
+        run: |
+          mkdir -p dist
+          cp artifacts/goldfish-nexus-bare-release.img dist/
+          cp artifacts/goldfish-nexus-bare-release.img.manifest dist/
+          (cd dist && sha256sum \
+            goldfish-nexus-bare-release.img \
+            goldfish-nexus-bare-release.img.manifest > SHA256SUMS)
+          manifest_sha="$(sed -n 's/^sha256: //p' dist/goldfish-nexus-bare-release.img.manifest | head -1)"
+          image_sha="$(sha256sum dist/goldfish-nexus-bare-release.img | cut -d' ' -f1)"
+          test -n "$manifest_sha"
+          test "$manifest_sha" = "$image_sha"
+          cat dist/SHA256SUMS
+
+      - name: Verify clean-build reproducibility
+        run: |
+          first="$(sha256sum artifacts/goldfish-nexus-bare-release.img | cut -d' ' -f1)"
+          cp artifacts/goldfish-nexus-bare-release.img.manifest /tmp/manifest.first
+          bash scripts/build-image.sh --clean --release
+          second="$(sha256sum artifacts/goldfish-nexus-bare-release.img | cut -d' ' -f1)"
+          test "$first" = "$second"
+          cmp /tmp/manifest.first artifacts/goldfish-nexus-bare-release.img.manifest
+          echo "reproducible release image: $second"
+
+      - name: Attest image provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/goldfish-nexus-bare-release.img
+
+      - name: Attest manifest provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/goldfish-nexus-bare-release.img.manifest
+
+      - name: Attest checksums provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/SHA256SUMS
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: goldfish-nexus-release
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes

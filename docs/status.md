@@ -41,7 +41,11 @@ are in `archive/`.
   worker, "Details: About page" referral, second wipe-reboot note and
   red USB/charger-connected warning (follows connection live); battery
   icon + bolt at the top-left of Home/Wallet (no % there; % on About
-  and the power-off page).
+  and the power-off page).  About shows Device fingerprint, Recovery
+  (logical), and Boot (logical) and uses the documented device-state
+  wording.  A missed Vol+ gate powers off (release wipe path) instead of
+  rebooting into boot, preventing boot loops when the signer is installed
+  to both boot and recovery.
 
 ## Verification recipes
 
@@ -78,10 +82,11 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   flash the release image to both `boot` and `recovery`; crash/unexpected
   power-off mitigation is to boot+power-off again or force the bootloader
   (Power+Vol-) and choose Power off; hardware/physical attacks and upstream
-  build authenticity are out of scope.  GitHub CI is the intended mechanism
-  for manifest generation/signing and supply authenticity (workflow to be
-  added; local clean builds are reproducible: two builds -> `43f73c40…`,
-  logical words `square kiwi need street`).
+  build authenticity are out of scope.  GitHub CI (`.github/workflows/ci.yml`)
+  runs host tests/e2e/screenshots, builds the release image twice clean
+  (byte-identical image+manifest check), uploads image/manifest/SHA256SUMS
+  and attests build provenance via GitHub artifact attestations; push the
+  outer, goldfish, and kernel commits before the workflow can fetch them.
   Hardware only: release delivery test to `recovery` (only when told; dev
   flow remains `fastboot boot`), and stale-BCB boot verification with
   `boot-recovery` / `bootonce-bootloader` contents (normal boot, Vol+ gate

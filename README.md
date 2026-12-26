@@ -95,6 +95,14 @@ bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-bare-dev.img
 ```
 
+GitHub Actions (`.github/workflows/ci.yml`) builds the simulator, runs the
+host/e2e/screenshot checks, and produces a reproducible release image +
+manifest with GitHub build-provenance attestations; verify downloads with
+`gh attestation verify <file> --repo eugenesan/goldfish-nexus` and
+`sha256sum -c SHA256SUMS`.  See `docs/build.md` and `docs/security.md` for the
+supply-chain and trusted-baseline (factory image → flash → fastboot →
+About fingerprint) procedures.
+
 `bash scripts/run-sim.sh` opens the interactive 240×320 X11 window
 (set `DISPLAY`). Builds use the pinned PlatformIO venv from
 `scripts/setup-pio.requirements`; wrappers create it automatically

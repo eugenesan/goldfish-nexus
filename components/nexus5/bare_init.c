@@ -2238,20 +2238,38 @@ static int open_gpio_keys(void) {
 }
 
 /* Vol+ start gate (init-stub semantics): hold Vol+ during the window to
- * start goldfish; otherwise reboot to the boot partition (Android when this
- * image is installed in recovery).  Runs early in PID 1 setup (right
- * after the cmdline is read), before the fb0 wait,
- * so a key held from power-on is caught by the by-name lookup
- * and the periodic EVIOCGKEY re-check even if its press event predates
- * the fd open.  Fail-open on any error (no key device found within the
- * window, restart syscall failure) so the phone never wedges. */
+ * start goldfish; otherwise power off (never reboot into the boot
+ * partition).  If the signer is installed in both boot and recovery, a
+ * restart would loop back through this gate when nobody holds Vol+ (e.g.
+ * a child presses power); powering off is boot-loop safe.  On the release
+ * wipe kernel the poweroff request enters the normal warm-reboot wipe boot,
+ * which wipes and powers off.  Runs early in PID 1 setup (right after the
+ * cmdline is read), before the fb0 wait, so a key held from power-on is
+ * caught by the by-name lookup and the periodic EVIOCGKEY re-check even if
+ * its press event predates the fd open.  Fail-open on any error (no key
+ * device found within the window) so the phone never wedges. */
+static void bare_gate_power_off(void) {
+  bare_log("gate: requesting poweroff (boot-loop safe)");
+  bare_fb_clear();
+  sync();
+  for (;;) {
+    if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+                LINUX_REBOOT_CMD_POWER_OFF, NULL) == 0)
+      break;
+    bare_log("gate: poweroff failed: %s; retrying", strerror(errno));
+    sleep(1);
+  }
+  for (;;)
+    pause();
+}
+
 static void bare_vol_gate(void) {
   if (bare_cmdline_has("goldfish_bare.autostart")) {
     bare_log("gate skipped (goldfish_bare.autostart); starting goldfish");
     return;
   }
   int window_ms = bare_cmdline_int("goldfish_bare.gate_ms", 8000);
-  bare_log("gate: hold Vol+ within %d ms to start goldfish (else reboot to Android)", window_ms);
+  bare_log("gate: hold Vol+ within %d ms to start goldfish (else power off)", window_ms);
   int fd = -1;
   int saw_device = 0;
   int started = 0;
@@ -2296,15 +2314,9 @@ static void bare_vol_gate(void) {
     bare_log("gate: no gpio-keys device within %d ms; starting goldfish anyway", window_ms);
     return;
   }
-  bare_log("gate: no Vol+ within %d ms; rebooting to Android (boot partition)", window_ms);
-  bare_fb_clear();
-  sync();
-  if (bare_restart(NULL) != 0) {
-    bare_log("gate: restart failed (%s); starting goldfish anyway", strerror(errno));
-    return;
-  }
-  /* bare_restart does not return on success. */
-  bare_log("gate: restart returned; starting goldfish anyway");
+  bare_log("gate: no Vol+ within %d ms; powering off", window_ms);
+  bare_gate_power_off();
+  bare_log("gate: poweroff returned unexpectedly; starting goldfish anyway");
 }
 
 int bare_init_setup(void) {

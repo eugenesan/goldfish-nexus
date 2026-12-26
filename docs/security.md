@@ -134,12 +134,15 @@ what remains accepted risk.
   bootloader-chain hashes (`sbl1`, `sbl1b`, `rpm`, `rpmb`, `tz`, `tzb`,
   `sdi`, `aboot`, `abootb`, `laf`), full GPT hashes and the lock flag.  The
   whole-device fingerprint (domain v2) combines GPT, aboot, bootloader
-  chain, boot/recovery and lock.  The page shows only **Device fingerprint**
-  and **Recovery (logical)** with full SHA-256 (four words are convenience
-  only); any read/hash/GPT failure shows "Measurement incomplete" and no
-  fingerprints (power-off shows "Measurement incomplete" instead of words).
-  The page states fingerprints are reference-only and validation requires
-  freshly flashed or `fastboot boot`ed firmware.
+  chain, boot/recovery and lock.  The page shows **Device fingerprint**,
+  **Recovery (logical)** and **Boot (logical)** with full SHA-256 (four
+  words are convenience only); any read/hash/GPT failure shows
+  "Measurement incomplete" and no fingerprints (power-off shows
+  "Measurement incomplete" instead of words).  The page text states:
+  "Device fingerprint (also shown on Power off page) represent the
+  aggregate state of the device. Please see documentation for details."
+  Validation of the trusted copy requires freshly flashed or
+  `fastboot boot`ed firmware (see the baseline method in §4).
 - **Kernel/build hardening:** kernel modules and Android RAM console are
   off; release kernel disables `CONFIG_DEVMEM`, `CONFIG_DEVPORT`,
   `CONFIG_DEBUG_FS`, `KALLSYMS_ALL`, USB/HID/gadget, serial SysRq, BPF,
@@ -194,8 +197,10 @@ what remains accepted risk.
    complete power-off with USB disconnected (hold Vol+), not from a
    running/crashed Android or charger boot.  With the signer on both
    partitions both normal and recovery boots reach the signer; the Vol+ gate
-   still applies (a missed gate restarts into the signer rather than
-   Android).
+   still applies.  A missed gate does not restart into `boot` (which would
+   loop): it requests poweroff, so the release kernel performs the normal
+   warm-reboot wipe and powers off; hold Vol+ during the window to start the
+   signer.
 4. **No device unlock PIN and no lock screen.**  The signer itself has no PIN;
    anyone who powers it on or picks it up while a seed is loaded can use it.
    The screensaver blanks the screen and closes camera pages but does not
@@ -234,9 +239,14 @@ what remains accepted risk.
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
    still depends on a trusted source/independent channel.  Manifest
-   generation/signing and supply authenticity are intended to be handled by
-   GitHub CI (workflow to be added/configured; upstream build authenticity is
-   not a project concern).  Compare full SHA-256 values (4 words are
+   generation/signing and supply authenticity are handled by the GitHub CI
+   workflow (`.github/workflows/ci.yml`): host tests/e2e/screenshots, two
+   clean release builds checked for identical image+manifest bytes, a
+   manifest/image SHA-256 cross-check, artifact upload, and GitHub build
+   provenance attestations; upstream build authenticity is not a project
+   concern.  Verify an artifact with
+   `gh attestation verify <file> --repo eugenesan/goldfish-nexus` and
+   `sha256sum -c SHA256SUMS`.  Compare full SHA-256 values (4 words are
    convenience only).  No on-device update or anti-rollback; flashing is
    manual via fastboot.
 9. **Open attack surface / not audited here:** kernel and its drivers
@@ -276,27 +286,35 @@ what remains accepted risk.
   `misc+0x4010`).  Hardware verification of stale-BCB boot modes is still
   pending (see `status.md`).
 
-### Verifying firmware before you trust it
-1. Obtain the release image + manifest from a trusted source; verify the
-   image file SHA-256 against the manifest (and the manifest's provenance
-   commits/config variant).
-2. Flash the release image to `recovery` with fastboot from your trusted
-   computer.
-3. Boot the **dev** image from that same trusted computer with
-   `fastboot boot artifacts/goldfish-nexus-bare-dev.img` (nothing is
-   flashed; this code comes from your host, not from the phone's flash).
-   In the dev UI open About → Analyze Device.  Only **Device fingerprint**
-   and **Recovery (logical)** are shown; both must be complete (any GPT or
-   partition validation failure shows "Measurement incomplete" and no
-   hashes).  Compare the full SHA-256 (not the 4 words, which are only a
-   convenience) of `Recovery (logical)` with the release manifest's logical
-   SHA-256, and compare the full `Device fingerprint` SHA-256 with the value
-   you recorded right after flashing / your trusted notes.  Record the
-   Device fingerprint after every flash.  A mismatch or an incomplete
-   measurement means do not enter a seed or PIN on this unit.
-4. Reboot the device normally (Vol+ held) to start the installed release
-   image.  On the installed image, About → Analyze is diagnostic only; a
-   match there proves nothing against a swapped firmware.
+### Establishing a trusted device baseline (recommended safe-use method)
+Follow this sequence on a trusted computer when preparing the unit, and
+repeat it from step (a) if tampering/alternation is suspected:
+a. Install the latest stock factory image for hammerhead — Android 6.0.1
+   (M4B30Z, Dec 2016) from
+   https://developers.google.com/android/images#hammerhead — to get a known
+   baseline and clear prior state.
+b. Download and verify the latest goldfish-nexus release image + manifest:
+   check the release image SHA-256 against the manifest and verify the
+   GitHub CI artifact attestation when using a CI build.
+c. Flash the verified goldfish-nexus release image to `recovery` and/or
+   `boot` (`fastboot flash recovery ...`; optional Android-coexistence
+   mitigation: flash both `recovery` and `boot`).  Never flash a dev image.
+d. `fastboot boot` the same firmware image from the trusted host (or a
+   manifest-matched dev image built from the same commit) for the
+   measurement step, so the measured result comes from a trusted copy rather
+   than the installed one.  If booting the release image, hold Vol+ during
+   the gate window.
+e. Open Menu → About (Analyze Device).  Validate that `Recovery (logical)`
+   matches the manifest's logical SHA-256 (and `Boot (logical)` too when the
+   image was installed to `boot`), and record the full `Device fingerprint`
+   SHA-256 (4 words are convenience only).  If measurement is incomplete or
+   does not match, do not enter a seed or PIN on this unit.
+f. Store the device (and card) in a tamper-evident bag / separate custody.
+   If device alternation is suspected, repeat from (a) to (e).
+g. During normal use, comparing the displayed `Device fingerprint` (About or
+   Power off page) against the recorded baseline should be sufficient; use
+   the full SHA-256 if in doubt.  A match on a running installed image is
+   tamper-evidence only — the trusted check is (d).
 
 ### Day-to-day use
 - Start the signer only from a **complete power-off with USB disconnected**
@@ -312,7 +330,9 @@ what remains accepted risk.
   wipe power-off did not happen (missing completion blink, unexpected
   reboot/panic), boot the signer again and power off normally, or force the
   bootloader with Power + Volume-Down and choose **Power off** there; do not
-  boot Android with potentially unwiped RAM.
+  boot Android with potentially unwiped RAM.  A missed Vol+ gate powers off
+  through the normal wipe path (boot-loop safe when the signer is installed
+  to both `boot` and `recovery`).
 - Seed generation: prefer physical dice rolls or coin flips (or drawn
   words) over card-generated seeds.  Verify the written backup before
   loading the seed; memorize/check words in private (camera and display are
@@ -353,7 +373,7 @@ what remains accepted risk.
 | 1b words too short | 4 words are convenience only; full SHA-256 shown for Device/Recovery and card identify; docs require comparing full SHA-256, not words. |
 | 1c fingerprint drift | Not applicable — no persistent `/data` seed file; fingerprint covers stored flash state only. |
 | 1d fingerprint depends on measuring image | Fixed — fingerprint covers stored state only (GPT, bootloader chain, boot/recovery logical, lock). |
-| 1e bootloader-chain/backup GPT coverage | Implemented and strict: GPT CRC32 + primary/backup equality + unique names; chain aggregate; domain v2; fails closed; only Device/Recovery rows shown. |
+| 1e bootloader-chain/backup GPT coverage | Implemented and strict: GPT CRC32 + primary/backup equality + unique names; chain aggregate; domain v2; fails closed; Device/Recovery/Boot rows shown. |
 | 2.1 NFC discovery params garbled | Fixed in `nfc_nci.c`: poll-only corrected parameter array. |
 | 2.2 Unified tapscript leaf-version | N/A — taproot/tapscript not in the signing path. |
 | 2.3 HMAC key file regeneration | N/A — no file-backed key. |
@@ -403,9 +423,9 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs; two clean
   release builds after the G16 ignore-BCB update verified byte-identical
   2026-12-25 (`43f73c40…`, logical words `square kiwi need street`).
-  Manifest generation/signing and supply authenticity are delegated to
-  GitHub CI (workflow to be added); upstream build authenticity is out of
-  scope.
+  Manifest generation/signing and supply authenticity are handled by the
+  GitHub CI workflow (`.github/workflows/ci.yml`, build provenance
+  attestations); upstream build authenticity is out of scope.
 - **G15:** startup SHA-256 self-test in `main_goldfish.cpp` (refuses to
   start on mismatch); dev `--selftest sha` passes on the Nexus 5 for
   legacy mbedTLS one-shot/streaming, PSA one-shot/streaming, and the plain
@@ -425,8 +445,9 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
 - **Open / hardware only:** release delivery test to `recovery` and hardware
   verification of stale-BCB boot behavior (ignored by design; check normal
   boot, Vol+ gate timeout, wipe boot on power-off and panic with stale
-  `boot-recovery` / `bootonce-bootloader` in `misc`).  GitHub CI workflow
-  for manifest signing/supply is a follow-up.  Audit code findings G1–G16 are
+  `boot-recovery` / `bootonce-bootloader` in `misc`).  GitHub CI workflow is
+  added for manifest/image supply + provenance attestations.  Audit code
+  findings G1–G16 are
   closed; accepted decisions: XBT/BTC notification sufficient, SeedKeeper
   treatment sufficient, Android co-existence user choice (mitigation: flash
   release to both `boot` and `recovery`), crash/unexpected-power-off
@@ -439,10 +460,11 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   drivers/camera stack.  Hardware/physical attacks and upstream build
   authenticity are out of scope.
 - Reproducible release builds are verified locally on two clean builds
-  (`43f73c40…`, logical words `square kiwi need street`); manifest
-  generation/signing and supply authenticity are intended for GitHub CI
-  (workflow to be added).  Until then local manifests are unsigned and
-  release trust is manifest/hash based.
+  (`43f73c40…` prior to the About/gate update); GitHub CI
+  (`.github/workflows/ci.yml`) rebuilds twice, checks byte-identical
+  image+manifest, uploads the release artifacts and attests them with
+  GitHub build provenance (`gh attestation verify`).  Local manifests are
+  unsigned files; supply trust comes from the CI attestation + hash check.
 - PlatformIO/toolchain dependency pinning is a build-process hardening to be
   handled by CI/toolchain work (screenshots and host/e2e tests are
   reproducible in repeated runs).

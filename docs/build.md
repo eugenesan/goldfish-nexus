@@ -29,6 +29,23 @@ Wrappers source `scripts/env.sh`; set `GOLDFISH_NEXUS_PIO_BIN` to reuse
 an existing PlatformIO.  Non-build callers can set
 `GOLDFISH_NEXUS_ENV_NO_MKDIR=1` when sourcing `env.sh`.
 
+## GitHub Actions CI
+
+`.github/workflows/ci.yml` runs on pushes/PRs/manual dispatch:
+- `host`: sparse `goldfish` checkout, simulator build, host unit and e2e
+  suites, and two deterministic screenshot runs compared with `diff`;
+- `release-image`: clones `eugenesan/linux-msm8974` branch
+  `qcom-msm8974-7.3.y-wipe`, builds `--clean --release` twice and requires
+  byte-identical image+manifest, checks manifest vs image SHA-256, uploads
+  `goldfish-nexus-bare-release.img`, its `.manifest`, and `SHA256SUMS`,
+  and (on non-PR runs) creates GitHub build-provenance attestations with
+  `actions/attest-build-provenance@v4`.  Tag pushes `v*` also create a
+  GitHub Release.  Verify a downloaded artifact with
+  `gh attestation verify goldfish-nexus-bare-release.img --repo eugenesan/goldfish-nexus`
+  (and likewise for the manifest/SHA256SUMS) plus `sha256sum -c SHA256SUMS`.
+  The workflow needs the current outer, goldfish fork, and kernel branch
+  commits pushed so it can fetch them.
+
 ## Nexus 5 target (Linux 7.3 only)
 
 The kernel comes from the shared `../linux` tree (`KERNEL_TREE`) driven
