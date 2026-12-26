@@ -63,11 +63,16 @@ an existing PlatformIO.  Non-build callers can set
   commits pushed so it can fetch them.  The manifest records exact
   gcc/ld/make/python versions.  Release runners install the pinned Ubuntu
   26.04 snapshot toolchain (`scripts/setup-toolchain.sh`, snapshot
-  `20261225T000000Z` and explicit package versions); the base runner image
-  itself is not digest-pinned, so for local reproduction run
-  `bash scripts/setup-toolchain.sh` on Ubuntu 26.04 (or match its
-  package versions).  To move the pin forward when Ubuntu packages update,
-  run `bash scripts/setup-toolchain.sh --update` (refreshes
+  `20261225T000000Z` and explicit package versions).  `setup-toolchain.conf`
+  records both the requested packages and their complete resolved dependency
+  closure with exact versions; the closure is installed explicitly so apt
+  downgrades/upgrades preinstalled runner dependencies (such as a newer PPA
+  git) instead of keeping versions that conflict with the snapshot pins.
+  The base runner image itself is not digest-pinned, so for local
+  reproduction run `bash scripts/setup-toolchain.sh` on Ubuntu 26.04 (or
+  match its package versions).  To move the pin forward when Ubuntu packages
+  update, run `bash scripts/setup-toolchain.sh --update` (refreshes the
+  snapshot, requested pins and full dependency closure in
   `scripts/setup-toolchain.conf` from a fresh snapshot; review/install with
   `bash scripts/setup-toolchain.sh`).  Both CI and local builds use ccache
   normally; no cache-disable or duplicate-build gate is used.  `v0.6.0-rc0` is not for
