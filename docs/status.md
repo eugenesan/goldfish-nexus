@@ -87,11 +87,14 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   (byte-identical image+manifest check), uploads image/manifest/SHA256SUMS
   and attests build provenance via GitHub artifact attestations; push the
   outer, goldfish, and kernel commits before the workflow can fetch them.
-  Kernel branch rebased onto stable v7.3.11 (no conflicts) and smoke-tested
-  on device (7.3.11 uname, SHA-256 self-test 0 failures, 166/166 unified
-  vectors, GPT verify ok).  Reproducible release builds after the 7.3.11
-  rebase verified 2026-12-25: two clean builds -> identical image sha256
-  (`bcfa01c5…`), logical words `tongue reject system bundle`.
+  Kernel branch rebased onto stable v7.3.11 (no conflicts); goldfish
+  firmware rebased onto upstream v0.6.0 (conflict in test_singlesig resolved,
+  scanner outline + Seed ready Test backup/Use now adopted).  Device
+  smoke-test passed (7.3.11 uname, SHA-256 self-test 0 failures, 166/166
+  unified vectors, GPT verify ok).  183 Unity, 133 e2e, 228 deterministic
+  screenshots.  Reproducible release builds after both rebases verified
+  2026-12-25: two clean builds -> identical image sha256
+  (`3bd70efb…`), logical words `lemon fan broccoli bullet`.
   Hardware only: release delivery test to `recovery` (only when told; dev
   flow remains `fastboot boot`), and stale-BCB boot verification with
   `boot-recovery` / `bootonce-bootloader` contents (normal boot, Vol+ gate
