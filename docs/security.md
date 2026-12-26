@@ -265,8 +265,8 @@ what remains accepted risk.
    pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
    mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used; verified 2026-12-25 by
    two consecutive `--clean --release` builds producing byte-identical images
-   (`92c44fc1…`, logical words `idle vague crazy kid`, after the follow-up
-   fixes) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
+   (`e31e84dc…`, logical words `congress lucky habit rare`, after the
+   follow-up, battery and SeedKeeper fixes) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
    still depends on a trusted source/independent channel.  Manifest
@@ -472,8 +472,8 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
 - **G14:** manifest only on `--clean` builds; toolchain identity/versions +
   `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs; two clean
   release builds after the Linux 7.3.11 + Goldfish v0.6.0 rebase and
-  follow-up fixes verified byte-identical 2026-12-25 (`92c44fc1…`, logical
-  words `idle vague crazy kid`).
+  follow-up fixes verified byte-identical 2026-12-25 (`e31e84dc…`, logical
+  words `congress lucky habit rare`).
   Manifest generation/signing and supply authenticity are handled by the
   GitHub CI workflow (`.github/workflows/ci.yml`, build provenance
   attestations); upstream build authenticity is out of scope.
@@ -573,8 +573,8 @@ with real cards or funds**; use a later release built from this tree.
   drivers/camera stack.  Hardware/physical attacks and upstream build
   authenticity are out of scope.
 - Reproducible release builds are verified locally on two clean builds
-  (`92c44fc1…`, logical words `idle vague crazy kid`, after the follow-up
-  fixes); GitHub CI
+  (`e31e84dc…`, logical words `congress lucky habit rare`, after the
+  follow-up, battery and SeedKeeper fixes); GitHub CI
   (`.github/workflows/ci.yml`) builds final tags (`v?X.Y.Z`) twice on separate
   fresh runners with ccache disabled and pinned Ubuntu snapshot toolchain
   packages against the pinned kernel commit, checks byte-identical

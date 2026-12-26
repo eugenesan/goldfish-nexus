@@ -47,10 +47,11 @@ Hard rules:
   save, SeedKeeper maintenance hub, unified sighash `0x21` for segwit
   ECDSA (bootstrap §4.7).  Do not silently drop them.
 * Build products go under the selected target root `GOLDFISH_NEXUS_TMP`
-  in `artifacts/{build,deps,tests}`; persistent SHA-256-pinned downloads
+  in `artifacts/{build,deps,tests}` (the target root may be the checkout
+  itself, e.g. `GOLDFISH_NEXUS_TMP=.`); persistent SHA-256-pinned downloads
   live in the checkout's `artifacts/downloads/`.  Never leave generated
   headers/objects loose in the source tree.  `--clean` removes only the
-  three generated roots and preserves sibling artifacts.
+  three generated roots/targets and preserves sibling artifacts.
 * Sim-first: use `scripts/build-sim.sh`, `scripts/run-sim.sh`,
   `scripts/run-tests.sh`, `scripts/run-e2e.sh`.  Current baseline is
   183 Unity unit tests plus SeedKeeper/nexus5 host suites, 136 e2e tests

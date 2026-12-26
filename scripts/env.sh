@@ -2,8 +2,9 @@
 # Shared build locations for goldfish-nexus.
 #
 # GOLDFISH_NEXUS_TMP is the caller-selected target root (system /tmp by
-# default, or a project-local directory).  All generated output is
-# localized below it in exactly three roots, modeled on kern-nexus:
+# default, or a directory inside the checkout such as "." / "$PWD" or
+# "$PWD/.gf-build").  All generated output is confined below it in exactly
+# three roots, modeled on kern-nexus:
 #
 #   $GOLDFISH_NEXUS_TMP/artifacts/build
 #   $GOLDFISH_NEXUS_TMP/artifacts/deps
@@ -16,6 +17,7 @@
 # $ROOT/artifacts/downloads/ (SHA-256 checked), surviving /tmp wipes.
 #
 # Example project-local use:
+#   GOLDFISH_NEXUS_TMP=. bash scripts/build-sim.sh
 #   GOLDFISH_NEXUS_TMP="$PWD/.gf-build" bash scripts/build-sim.sh
 
 ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"

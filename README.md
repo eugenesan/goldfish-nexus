@@ -261,11 +261,14 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
 - `artifacts/downloads/` — persistent SHA-256-pinned source archives
   (LVGL, libwally-core, secp256k1-zkp, mbedTLS, busybox), ignored by git.
 
-Generated output never lands in the source tree: it goes under
-`GOLDFISH_NEXUS_TMP` (default `/tmp/goldfish-nexus`) in
-`artifacts/{build,deps,tests}`; use `GOLDFISH_NEXUS_TMP="$PWD/.gf-build"`
-for a project-local target root. Upstream sources are never written by
-the build either (`version.h` goes under the target root).
+Build output goes under the selected target root `GOLDFISH_NEXUS_TMP` (default
+`/tmp/goldfish-nexus`) in exactly `artifacts/{build,deps,tests}`.  The target
+root can also be inside the checkout: `GOLDFISH_NEXUS_TMP="$PWD"` (or `.`)
+confines generated files to the checkout's `artifacts/{build,deps,tests}`,
+and `GOLDFISH_NEXUS_TMP="$PWD/.gf-build"` uses `.gf-build/artifacts/...`.
+`--clean` removes only those generated roots/targets and preserves sibling
+artifacts such as `artifacts/downloads/`.  Upstream sources are never written
+by the build (`version.h` goes under the target root).
 
 ## Further reading
 

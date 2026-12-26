@@ -29,6 +29,11 @@ are in `archive/`.
   in the simulator and on device for read-only operations.  First-use
   card check accepts only via **Send PIN**; Cancel forgets, Identify does
   not accept, and a different card is refused then offered for checking.
+  PIN entry reuses the just-checked open secure session (no slow card
+  re-identify); hardware card info/secrets flows tested with a real card.
+- Battery/charger: MAX17040/BQ24190/PM8941 SMBB/extcon drivers are explicit
+  in both kernel configs and enforced by the kernel build gate (release
+  config trim cannot silently drop the battery indicator again).
 - Camera (see `camera.md`): native 1080x1080 preview blitted straight
   to fb0, background native-frame QR decode, AE/AF trigger, written-word
   still/band reading.  User-verified live preview feel; the camera page
@@ -106,10 +111,10 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   Device smoke-test passed before the follow-up fixes (7.3.11 uname, SHA-256
   self-test 0 failures, 166/166 unified vectors, GPT verify ok).  183 Unity,
   136 e2e, 228 deterministic screenshots.  Reproducible release builds after
-  both rebases verified 2026-12-25 before the follow-up fixes (`823d5750…`,
-  logical words `month extend change hen`); after the follow-up fixes two
-  clean builds verified (`92c44fc1…`, logical words `idle vague crazy kid`,
-  outer `0360c35`, goldfish `d0882a5`, kernel `e769008`).
+  both rebases verified 2026-12-25; after the follow-up, battery and
+  SeedKeeper fixes two clean builds verified (`e31e84dc…`, logical words
+  `congress lucky habit rare`, outer `8ea583b`, goldfish `bf81ab5`,
+  kernel `e769008`).
   Hardware only: flash/boot a new release image and verify camera scanning
   with `CONFIG_UNIX=y`, release delivery to `recovery` (only when told; dev
   flow remains `fastboot boot`), power-off wipe second boot with a few quick

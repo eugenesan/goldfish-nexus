@@ -1,10 +1,16 @@
 # Build, test and device workflow
 
 All generated output goes under the selected target root
-`GOLDFISH_NEXUS_TMP` (default `/tmp/goldfish-nexus`) in
-`artifacts/{build,deps,tests}`; persistent SHA-256-pinned downloads
-live in the checkout's `artifacts/downloads/` (see `artifacts/README.md`,
-`scripts/README.md`).  Never leave generated files in the source tree.
+`GOLDFISH_NEXUS_TMP` in exactly `artifacts/{build,deps,tests}`; persistent
+SHA-256-pinned downloads live in the checkout's `artifacts/downloads/` (see
+`artifacts/README.md`, `scripts/README.md`).  The default target root is
+`/tmp/goldfish-nexus`; it may also be inside the checkout, e.g.
+`GOLDFISH_NEXUS_TMP=.` confines output to `./artifacts/{build,deps,tests}`
+and `GOLDFISH_NEXUS_TMP="$PWD/.gf-build"` uses `.gf-build/artifacts/...`.
+`--clean` removes only those generated roots/targets and preserves sibling
+artifacts.  Generated headers/objects are never written loose into source
+files; upstream sources are never modified (`version.h` is under the target
+root).
 
 ## Host (simulator-first)
 

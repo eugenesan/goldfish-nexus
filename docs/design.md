@@ -76,7 +76,8 @@ in `camera.md`; historical reports in `archive/`.
   (300 s) wipes and powers off.  Details in `camera.md`.
 - **Build:** sim-first (`scripts/build-sim.sh`, `run-tests.sh`,
   `run-e2e.sh`, `run-sim.sh --shots`).  Generated output only under
-  `GOLDFISH_NEXUS_TMP/artifacts/{build,deps,tests}`; SHA-256-pinned
+  `GOLDFISH_NEXUS_TMP/artifacts/{build,deps,tests}` (the target root may be
+  the checkout itself, e.g. `GOLDFISH_NEXUS_TMP=.`); SHA-256-pinned
   downloads in the checkout's `artifacts/downloads/`.  Host baseline
   (see `status.md`): 183 Unity unit tests plus SeedKeeper/nexus5 host
   suites, 136 e2e tests, 228 screenshot frames.
