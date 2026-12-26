@@ -10,7 +10,7 @@ are in `archive/`.
 | | |
 |---|---|
 | upstream base | Goldfish `ea64363` via `goldfish/` submodule (fork `eugenesan/goldfish` master, MIT) |
-| kernel | Linux **7.3 only**, `qcom-msm8974-7.3.y-wipe` (declared LTS through end of 2028), shared `../linux` tree |
+| kernel | Linux **7.3 only**, `qcom-msm8974-7.3.y-wipe` rebased onto v7.3.11 (declared LTS through end of 2028), shared `../linux` tree |
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-bare-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-bare-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
@@ -87,9 +87,11 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   (byte-identical image+manifest check), uploads image/manifest/SHA256SUMS
   and attests build provenance via GitHub artifact attestations; push the
   outer, goldfish, and kernel commits before the workflow can fetch them.
-  Reproducible release builds after the About/gate update verified
-  2026-12-25: two clean builds -> identical image sha256 (`509e8059…`),
-  logical words `age casual else exclude`.
+  Kernel branch rebased onto stable v7.3.11 (no conflicts) and smoke-tested
+  on device (7.3.11 uname, SHA-256 self-test 0 failures, 166/166 unified
+  vectors, GPT verify ok).  Reproducible release builds after the 7.3.11
+  rebase verified 2026-12-25: two clean builds -> identical image sha256
+  (`bcfa01c5…`), logical words `tongue reject system bundle`.
   Hardware only: release delivery test to `recovery` (only when told; dev
   flow remains `fastboot boot`), and stale-BCB boot verification with
   `boot-recovery` / `bootonce-bootloader` contents (normal boot, Vol+ gate
