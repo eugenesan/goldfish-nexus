@@ -18,12 +18,44 @@ set(CAMERA_DIR "${COMP_DIR}/camera")
 
 find_program(GIT_EXECUTABLE git)
 set(GF_VERSION "nexus5-dev")
+set(GF_COMMIT "")
 if(GIT_EXECUTABLE)
+  # Display both the release tag and short commit, e.g. v0.6.0-rc0+4 /
+  # b57c398+; keep each short enough for the About page.
   execute_process(
-    COMMAND ${GIT_EXECUTABLE} -C "${ROOT_DIR}" describe --tags --always
-    OUTPUT_VARIABLE GF_VERSION
+    COMMAND ${GIT_EXECUTABLE} -C "${ROOT_DIR}" describe --tags --long --always --match "v*"
+    OUTPUT_VARIABLE _gf_describe
     OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE _gf_describe_rc
     ERROR_QUIET)
+  if(_gf_describe_rc EQUAL 0 AND _gf_describe MATCHES "^(.+)-([0-9]+)-g([0-9a-fA-F]+)$")
+    set(GF_VERSION "${CMAKE_MATCH_1}")
+    if(NOT CMAKE_MATCH_2 STREQUAL "0")
+      string(APPEND GF_VERSION "+${CMAKE_MATCH_2}")
+    endif()
+    set(GF_COMMIT "${CMAKE_MATCH_3}")
+  elseif(_gf_describe MATCHES "^([0-9a-fA-F]+)$")
+    set(GF_VERSION "dev")
+    set(GF_COMMIT "${CMAKE_MATCH_1}")
+  elseif(_gf_describe)
+    set(GF_VERSION "${_gf_describe}")
+  endif()
+  if(NOT GF_COMMIT)
+    execute_process(
+      COMMAND ${GIT_EXECUTABLE} -C "${ROOT_DIR}" rev-parse --short=7 HEAD
+      OUTPUT_VARIABLE GF_COMMIT
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      ERROR_QUIET)
+  endif()
+  if(GF_COMMIT)
+    execute_process(
+      COMMAND ${GIT_EXECUTABLE} -C "${ROOT_DIR}" status --porcelain --untracked-files=no
+      OUTPUT_VARIABLE _gf_dirty
+      ERROR_QUIET)
+    if(_gf_dirty)
+      string(APPEND GF_COMMIT "+")
+    endif()
+  endif()
 endif()
 if(NOT GF_VERSION)
   set(GF_VERSION "nexus5-dev")
@@ -31,7 +63,7 @@ endif()
 set(GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/include")
 file(MAKE_DIRECTORY "${GEN_DIR}")
 file(WRITE "${GEN_DIR}/version.h"
-  "#pragma once\n#define FW_VERSION \"${GF_VERSION}\"\n")
+  "#pragma once\n#define FW_VERSION \"${GF_VERSION}\"\n#define FW_COMMIT \"${GF_COMMIT}\"\n")
 
 option(GOLDFISH_BARE_INIT "Run as PID 1 on a bare kernel" OFF)
 option(GOLDFISH_BARE_SHELL "Serial dev shell in bare builds" ON)
