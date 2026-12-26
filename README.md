@@ -64,7 +64,9 @@ Captured from the Nexus 5 dev image (release images share the same UI).
   serial SysRq.)  No Python runs on the device. All transaction data moves
   by camera QR codes and the screen.
 - No signer-side RNG for seeds: entropy comes from the user's rolls,
-  flips and draws, or from the SeedKeeper card's own generator.
+  flips and draws, or from the SeedKeeper card's own generator (card-new
+  uses the card generator only; the device CRNG is used only for
+  secure-channel session crypto, never mixed into seed entropy).
 - Delivery safety: dev images are `fastboot boot`ed only (never
   flashed to `boot`); release images go to `recovery` only, and the
   delivered signer is started only from a complete power-off with USB
