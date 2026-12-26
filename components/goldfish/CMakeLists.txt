@@ -23,7 +23,8 @@ if(GIT_EXECUTABLE)
   # Display both the release tag and short commit, e.g. v0.6.0-rc0+4 /
   # b57c398+; keep each short enough for the About page.
   execute_process(
-    COMMAND ${GIT_EXECUTABLE} -C "${ROOT_DIR}" describe --tags --long --always --match "v*"
+    COMMAND ${GIT_EXECUTABLE} -C "${ROOT_DIR}" describe --tags --long --always
+            --match "v*" --match "[0-9]*"
     OUTPUT_VARIABLE _gf_describe
     OUTPUT_STRIP_TRAILING_WHITESPACE
     RESULT_VARIABLE _gf_describe_rc
