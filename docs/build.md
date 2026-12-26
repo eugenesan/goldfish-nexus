@@ -61,8 +61,9 @@ an existing PlatformIO.  Non-build callers can set
   `20261225T000000Z` and explicit package versions); the base runner image
   itself is not digest-pinned, so for local reproduction run
   `bash scripts/ci-release-toolchain.sh` on Ubuntu 26.04 (or match its
-  package versions) and use `CCACHE_DISABLE=1`.  `v0.6.0-rc0` is not for use;
-  publish a new release after hardware validation.
+  package versions).  `CCACHE_DISABLE=1` is used only by CI's final-tag
+  reproducible jobs; local builds may use ccache normally.  `v0.6.0-rc0` is
+  not for use; publish a new release after hardware validation.
 
 ## Nexus 5 target (Linux 7.3 only)
 
@@ -93,8 +94,9 @@ and toolchain identity/versions (gcc/ld/make/python); non-clean builds skip
 the manifest.  Deterministic kernel timestamp/user/host, initramfs mtimes
 (`gen_init_cpio -t`) and `gzip -9n` are used for reproducibility.  For a
 reproducible release check use `bash scripts/ci-release-toolchain.sh` (or an
-environment matching the manifest toolchain) and `CCACHE_DISABLE=1 bash
-scripts/build-image.sh --clean --release`.  Compare
+environment matching the manifest toolchain) and
+`bash scripts/build-image.sh --clean --release` (ccache is fine locally; CI
+sets `CCACHE_DISABLE=1` only for final-tag reproducibility jobs).  Compare
 a flashed image against its published manifest (full SHA-256; see
 `security.md`).  Release boot cmdline is quiet (`loglevel=3`, no
 earlycon) and the release kernel disables DEVMEM/DEVPORT/DEBUG_FS with

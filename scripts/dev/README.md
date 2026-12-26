@@ -31,6 +31,66 @@ host usually enumerates them as `ttyACM0/1/2`).  Bulk transfers never go
 through the shell tty anymore; `ymodem-transfer.py` remains as the UART
 fallback.
 
+## Driving the UI on the device
+
+The dev image (not release) has a command FIFO consumed by the app's LVGL loop:
+write one command line to `/tmp/goldfish/ui_cmd` from the busybox shell, then
+read results from `/tmp/goldfish/ui_out` (written by `screen`/`scanstats`).
+This is how hardware UI tests and screenshots are driven without touching the
+panel.  Example with `/dev/ttyUSB0` (or `/dev/ttyACM0`):
+
+```sh
+echo "screen" > /tmp/goldfish/ui_cmd
+sleep 0.2; cat /tmp/goldfish/ui_out          # screen=0 saver=0
+echo "goto 57" > /tmp/goldfish/ui_cmd        # About screen
+echo "scroll 600" > /tmp/goldfish/ui_cmd
+```
+
+Command hooks in `components/goldfish/main_goldfish.cpp`:
+
+| command | action |
+|---|---|
+| `screen` | report current screen id / saver state to `ui_out` |
+| `goto N` | switch to `UiScreen` enum value N |
+| `short` / `long` | power-button short/long press (`ui_power_button_*`) |
+| `confirm 0\|1` | answer the current modal confirm |
+| `nextout` | advance output flow (e.g. signed QR next part) |
+| `sign` | perform the slide-to-sign action |
+| `sk_hub_begin` | go to SeedKeeper maintenance hub |
+| `sk_hub_identify` / `sk_hub_info` / `sk_hub_list` | start the corresponding SeedKeeper action |
+| `sk_begin_new` / `sk_begin_load` / `sk_begin_save` | start SeedKeeper new/load/save flow |
+| `pin 123456` | type a numeric PIN into the PIN screen and press OK (digit hook only; use touch/keyboard for letters) |
+| `sk_send_pin` | press **Send PIN** on the SeedKeeper Check card screen |
+| `sk_cancel` | press Cancel on the SeedKeeper busy screen |
+| `label TEXT` / `label default` | enter a SeedKeeper save label |
+| `backup_options`, `backup_loaded`, `seed_entry M [W]` | open backup/seed-entry helpers |
+| `screensaver 0\|1`, `scanstats`, `preview MS`, `scroll DY` | dev diagnostics |
+
+SeedKeeper device flow example (with a real card on the phone's NFC antenna):
+
+```sh
+echo "sk_hub_identify" > /tmp/goldfish/ui_cmd; sleep 4   # Card fingerprint screen
+echo "sk_hub_begin" > /tmp/goldfish/ui_cmd; sleep 1
+echo "sk_hub_info" > /tmp/goldfish/ui_cmd; sleep 1
+echo "pin 123456" > /tmp/goldfish/ui_cmd; sleep 3        # Check card screen on first use
+echo "sk_send_pin" > /tmp/goldfish/ui_cmd; sleep 2       # Card info screen
+echo "sk_hub_begin" > /tmp/goldfish/ui_cmd; sleep 1
+echo "sk_hub_list" > /tmp/goldfish/ui_cmd; sleep 1
+echo "pin 123456" > /tmp/goldfish/ui_cmd; sleep 3        # Secrets list
+```
+
+Grab the visible framebuffer page as PNG over ACM1 (BGRX converted to RGB):
+
+```sh
+python3 scripts/dev/screen-grab.py --outdir /tmp/gf-shot --dev /dev/ttyACM1
+tesseract /tmp/gf-shot/screen-page0.png stdout   # optional OCR of labels
+```
+
+The `/tmp/goldfish/ui_out` file is overwritten by each `screen` command, so
+send `screen` before reading it.  Do not delete secrets on a real card unless
+they are disposable; return the device to fastboot with
+`bash scripts/dev/reboot-fastboot.sh /dev/ttyACM0` when done.
+
 ## ModemManager interference (udev rule)
 
 On enumeration ModemManager probes each new `ttyACM*` with AT commands:
