@@ -363,6 +363,12 @@ static int gpt_load_info(int fd, gpt_info_t *gi) {
       if (e[b]) { unused = 0; break; }
     if (unused)
       continue;
+    /* The bootloader (Qualcomm LK) keeps only the low byte of each UTF-16
+     * character and boots the first match, so a name with any high byte set
+     * could be "recovery" to it and something else here. */
+    for (int u = 0; u < 36; u++)
+      if (e[56 + 2 * u + 1])
+        return -1;
     for (uint32_t j = 0; j < i; j++) {
       const uint8_t *o = gpt_entries_primary + j * gi->esz;
       int o_unused = 1;
@@ -370,8 +376,13 @@ static int gpt_load_info(int fd, gpt_info_t *gi) {
         if (o[b]) { o_unused = 0; break; }
       if (o_unused)
         continue;
-      if (memcmp(e + 56, o + 56, 72) == 0)
-        return -1; /* duplicate partition name */
+      /* Same name up to the terminator, as the bootloader compares it. */
+      for (int u = 0; u < 36; u++) {
+        if (e[56 + 2 * u] != o[56 + 2 * u])
+          break;
+        if (!e[56 + 2 * u] || u == 35)
+          return -1; /* duplicate partition name */
+      }
     }
   }
   return 0;

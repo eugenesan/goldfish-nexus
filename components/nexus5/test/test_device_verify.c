@@ -233,6 +233,25 @@ int main(int argc, char **argv) {
   write_image(path);
   measure_expect_fail(path, "duplicate partition name", 1);
 
+  /* A name that only the bootloader reads as "recovery" (high byte set). */
+  build_valid_image();
+  image[PRIMARY_ENT_LBA * SECT + 56 + 1] = 1;
+  image[BACKUP_ENT_LBA * SECT + 56 + 1] = 1;
+  fix_all_crcs();
+  write_image(path);
+  measure_expect_fail(path, "non-ASCII partition name", 1);
+
+  /* Duplicate name hidden behind different bytes after the terminator. */
+  build_valid_image();
+  for (int t = 0; t < 2; t++) {
+    uint8_t *ent = image + (t ? BACKUP_ENT_LBA : PRIMARY_ENT_LBA) * SECT;
+    memcpy(ent + 128 + 56, ent + 56, 72);
+    ent[128 + 56 + 70] = 'x';
+  }
+  fix_all_crcs();
+  write_image(path);
+  measure_expect_fail(path, "duplicate name with trailing bytes", 1);
+
   /* Truncated/missing ANDROID! recovery image. */
   build_valid_image();
   memset(image + 64 * SECT, 0, 64);
