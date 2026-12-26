@@ -2159,7 +2159,7 @@ int bare_fw_main(void) {
 
 /* ---- kernel cmdline knobs (goldfish_bare.*) ------------------------------
  * goldfish_bare.autostart=1    skip the Vol+ gate (dev/fastboot cycles)
- * goldfish_bare.gate_ms=<n>    Vol+ window in ms (default 8000)
+ * goldfish_bare.gate_ms=<n>    Vol+ window in ms (default 3000)
  * goldfish_bare.acm=0          do not bring up the USB ACM serial console
  *                              (dev builds only; see bare_acm_console_init)
  */
@@ -2243,17 +2243,23 @@ static int open_gpio_keys(void) {
   return open("/dev/input/event2", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 }
 
-/* Vol+ start gate (init-stub semantics): hold Vol+ during the window to
- * start goldfish; otherwise power off (never reboot into the boot
- * partition).  If the signer is installed in both boot and recovery, a
- * restart would loop back through this gate when nobody holds Vol+ (e.g.
- * a child presses power); powering off is boot-loop safe.  On the release
- * wipe kernel the poweroff request enters the normal warm-reboot wipe boot,
- * which wipes and powers off.  Runs early in PID 1 setup (right after the
- * cmdline is read), before the fb0 wait, so a key held from power-on is
- * caught by the by-name lookup and the periodic EVIOCGKEY re-check even if
- * its press event predates the fd open.  Fail-open on any error (no key
- * device found within the window) so the phone never wedges. */
+/* Vol+ start gate (init-stub semantics): hold Vol+ during the 3 s window
+ * to start goldfish; otherwise request POWER_OFF (never reboot into the
+ * boot partition).  Counting starts here, at PID 1 setup just after
+ * proc/sysfs/devtmpfs mounts and the cmdline read (before the fb0 wait and
+ * app startup); on Nexus 5 7.3 that is ~3.5 s after kernel start and ~0.9 s
+ * after the lm3630 backlight-probe intensity change, which is the visible
+ * boot cue.  Counting ends immediately when Vol+ is seen held/pressed or at
+ * the 3 s deadline; the by-name lookup and periodic EVIOCGKEY re-check catch
+ * a key held before the fd is open.  On timeout the release wipe kernel
+ * intercepts POWER_OFF, writes the RAM wipe marker, warm-reboots into the
+ * recovery wipe image, wipes/verifies, blinks the LED and powers off; it
+ * does not restart the boot partition, so a missed gate cannot boot-loop
+ * when the signer is installed to both boot and recovery (an uninitiated
+ * plain boot looks like a clean power-off, not the signer).  Dev autostart
+ * skips this gate; goldfish_bare.gate_ms overrides the default 3000 ms for
+ * diagnostics.  Fail-open if no key device appears within the window so the
+ * phone never wedges. */
 static void bare_gate_power_off(void) {
   bare_log("gate: requesting poweroff (boot-loop safe)");
   bare_fb_clear();
@@ -2274,7 +2280,7 @@ static void bare_vol_gate(void) {
     bare_log("gate skipped (goldfish_bare.autostart); starting goldfish");
     return;
   }
-  int window_ms = bare_cmdline_int("goldfish_bare.gate_ms", 8000);
+  int window_ms = bare_cmdline_int("goldfish_bare.gate_ms", 3000);
   bare_log("gate: hold Vol+ within %d ms to start goldfish (else power off)", window_ms);
   int fd = -1;
   int saw_device = 0;
@@ -2357,9 +2363,9 @@ int bare_init_setup(void) {
   /* Vol+ gate early: serial is not up yet, but input is (devtmpfs just
    * mounted; the gate retries the by-name lookup while keys probe).
    * Running it here, before the fb0 wait (up to 30 s when display
-   * registration lags), means a Vol+ held from
-   * power-on is detected within the window instead of being missed
-   * during setup work. */
+   * registration lags), keeps the 3 s window anchored to PID 1 boot setup
+   * and catches a Vol+ held from power-on instead of losing time during
+   * setup work. */
   bare_read_cmdline();
   bare_vol_gate();
 #ifdef GOLDFISH_BARE_SHELL
