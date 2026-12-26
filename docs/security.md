@@ -515,12 +515,14 @@ with real cards or funds**; use a later release built from this tree.
 - **F1 (High, SeedKeeper card acceptance) — fixed.** Applied the proposed
   patch: only **Send PIN** accepts a card; **Cancel** forgets it; standalone
   Identify does not count as acceptance; a different card is refused and shown
-  for checking again.  Added three e2e regressions (136 total).
+  for checking again.  Added three e2e regressions (136 total); validated with
+  a real card in the release image on hardware 2026-12-26.
 - **F2 (High, release camera sockets) — fixed.** Release kernel keeps local
   `AF_UNIX` (`CONFIG_UNIX=y`, `CONFIG_UNIX_DIAG` off) for the camera process's
   `/tmp/goldfish/*.sock` channel; no network interface is enabled.  The kernel
-  build requires `CONFIG_UNIX` and `CONFIG_MEMFD_CREATE`.  Device testing of
-  the camera on a release image remains open.
+  build requires `CONFIG_UNIX` and `CONFIG_MEMFD_CREATE`.  Camera scanning
+  on a release image validated on hardware 2026-12-26 (along with SeedKeeper
+  and battery/charger).
 - **F3 (High, GPT partition-name alias) — fixed.**  Bootloader disassembly
   of the stock `hammerhead-hhz20h` `aboot` confirmed the LK low-byte-only
   UTF-16 partition-name decode and `strncmp` comparison, and that `boot` and
@@ -584,11 +586,12 @@ with real cards or funds**; use a later release built from this tree.
   hash check.  Digest-pinning the base runner image and full PlatformIO
   dependency pinning remain open build-process hardening items (screenshots
   and host/e2e tests are reproducible in repeated runs).
-- Hardware verification still pending for the follow-up fixes: flash/boot a
-  new release image and test the camera scan with `CONFIG_UNIX=y`, power-off
-  wipe completion (second boot with a few quick completion blinks), a forced
-  crash/panic wipe, and stale-BCB boot modes.  `v0.6.0-rc0` must not be used; publish a new
-  release after hardware checks.
+- Hardware validation of the release image (2026-12-26) passed for camera
+  scanning with `CONFIG_UNIX=y`, SeedKeeper, and battery/charger.  Still
+  pending: delivery to `recovery` on hardware, power-off wipe completion
+  (second boot with a few quick completion blinks), a forced crash/panic
+  wipe, and stale-BCB boot modes.  `v0.6.0-rc0` must not be used; publish a
+  new release from this tree.
 - XBT/BTC selection and SeedKeeper card trust are accepted project decisions
   (explicit warning; trusted card model); no further audit action.
 

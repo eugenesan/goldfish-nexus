@@ -13,7 +13,7 @@ are in `archive/`.
 | kernel | Linux **7.3 only**, [`qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe) rebased onto v7.3.11 (declared LTS through end of 2028), cloned as `../linux` or `KERNEL_TREE` |
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-dev.img` (`fastboot boot` only; never flash `boot`) |
-| release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
+| release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified; camera/SeedKeeper/battery hardware-validated; delivery-flash test still pending) |
 | host baseline | 183 Unity unit tests + SeedKeeper/nexus5 host suites, 136 e2e tests, 228 deterministic screenshot frames |
 
 ## What works
@@ -30,16 +30,18 @@ are in `archive/`.
   card check accepts only via **Send PIN**; Cancel forgets, Identify does
   not accept, and a different card is refused then offered for checking.
   PIN entry reuses the just-checked open secure session (no slow card
-  re-identify); hardware card info/secrets flows tested with a real card.
+  re-identify); hardware card info/secrets flows tested with a real card
+  and SeedKeeper flows validated in the release image (2026-12-26).
 - Battery/charger: MAX17040/BQ24190/PM8941 SMBB/extcon drivers are explicit
   in both kernel configs and enforced by the kernel build gate (release
-  config trim cannot silently drop the battery indicator again).
+  config trim cannot silently drop the battery indicator again); battery
+  indicator/charger validated in the release image (2026-12-26).
 - Camera (see `camera.md`): native 1080x1080 preview blitted straight
   to fb0, background native-frame QR decode, AE/AF trigger, written-word
   still/band reading.  User-verified live preview feel; the camera page
   closes when the screensaver idle timer fires.  Release kernel keeps
   local `AF_UNIX` sockets for the camera process (`CONFIG_UNIX=y`);
-  release-image camera scanning still needs a device test.
+  release-image camera scanning validated on hardware (2026-12-26).
 - Settings/About/Analyze Device: RAM-only brightness (default 50%),
   screensaver idle (default 60 s), session timeout (default 300 s,
   wipe + power-off on expiry); About shows version + battery state and
@@ -92,8 +94,10 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   compare bytes, RC/manual build once with ccache and are not gated;
   malformed tags fail; actions pinned by SHA; numeric version tags); F6
   wording/docs corrected; F7 early Cancel and
-  leftover `goldfish-temp` notice fixed.  `v0.6.0-rc0` must not be used
-  with real cards or funds; publish a new release after hardware checks.
+  leftover `goldfish-temp` notice fixed.  Release camera, SeedKeeper and
+  battery/charger validation passed on hardware (2026-12-26).  `v0.6.0-rc0`
+  must not be used with real cards or funds; publish a new release from this
+  tree.
   Accepted decisions: XBT/BTC notification sufficient; SeedKeeper treatment
   sufficient; Android co-existence user choice (mitigation: flash release to
   both `boot` and `recovery`); hardware/physical attacks and upstream build
@@ -115,10 +119,11 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   SeedKeeper fixes two clean builds verified (`e31e84dc…`, logical words
   `congress lucky habit rare`, outer `8ea583b`, goldfish `bf81ab5`,
   kernel `e769008`).
-  Hardware only: flash/boot a new release image and verify camera scanning
-  with `CONFIG_UNIX=y`, release delivery to `recovery` (only when told; dev
-  flow remains `fastboot boot`), power-off wipe second boot with a few quick
-  completion blinks, forced crash/panic wipe, and stale-BCB boot verification with
+  Hardware validated on release 2026-12-26: camera scanning with
+  `CONFIG_UNIX=y`, SeedKeeper, and battery/charger.  Remaining hardware only:
+  release delivery to `recovery` (only when told; dev flow remains
+  `fastboot boot`), power-off wipe second boot with a few quick completion
+  blinks, forced crash/panic wipe, and stale-BCB boot verification with
   `boot-recovery` / `bootonce-bootloader` contents; clear only the first
   2 KiB of `misc` once from dev/TWRP if needed (never erase the whole
   partition; the lock byte is at `+0x4010`).
