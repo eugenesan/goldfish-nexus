@@ -87,6 +87,9 @@ fastboot boot artifacts/goldfish-nexus-bare-dev.img   # never flash boot
   (byte-identical image+manifest check), uploads image/manifest/SHA256SUMS
   and attests build provenance via GitHub artifact attestations; push the
   outer, goldfish, and kernel commits before the workflow can fetch them.
+  Reproducible release builds after the About/gate update verified
+  2026-12-25: two clean builds -> identical image sha256 (`509e8059…`),
+  logical words `age casual else exclude`.
   Hardware only: release delivery test to `recovery` (only when told; dev
   flow remains `fastboot boot`), and stale-BCB boot verification with
   `boot-recovery` / `bootonce-bootloader` contents (normal boot, Vol+ gate

@@ -94,6 +94,7 @@ jobs:
           KERNEL_REPO: https://github.com/eugenesan/linux-msm8974.git
           KERNEL_BRANCH: qcom-msm8974-7.3.y-wipe
         run: |
+          mkdir -p "$GOLDFISH_NEXUS_TMP"
           git clone --depth 1 --single-branch --branch "$KERNEL_BRANCH" \
             "$KERNEL_REPO" "$GOLDFISH_NEXUS_TMP/linux"
           echo "KERNEL_TREE=$GOLDFISH_NEXUS_TMP/linux" >> "$GITHUB_ENV"
