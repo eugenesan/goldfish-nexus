@@ -162,7 +162,11 @@ what remains accepted risk.
   kprobes, user namespaces, io_uring, PCI, ATA/SATA/NBD, Binder and network
   protocol families, and enables `HARDENED_USERCOPY`,
   `SLAB_FREELIST_RANDOM/HARDENED`, `SECURITY_DMESG_RESTRICT`,
-  `INIT_STACK_ALL_ZERO`, `PANIC_ON_OOPS` (`PANIC_TIMEOUT=1`).  The release
+  `INIT_STACK_ALL_ZERO`, `PANIC_ON_OOPS` (`PANIC_TIMEOUT=1`).  The build
+  gate also requires `CONFIG_POWER_SUPPLY`, `CONFIG_BATTERY_MAX17040`,
+  `CONFIG_CHARGER_QCOM_SMBB`, `CONFIG_CHARGER_BQ24190`, `CONFIG_EXTCON` and
+  `CONFIG_EXTCON_QCOM_SPMI_MISC` so the release battery/charger status cannot
+  silently disappear under config trimming.  The release
   boot cmdline is quiet (`loglevel=3`, no earlycon); dev keeps debug
   interfaces and `loglevel=7`.  Dependency archives are SHA-256 pinned; a
   manifest is written only by `--clean` builds and records commits, kernel

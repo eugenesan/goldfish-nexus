@@ -74,7 +74,10 @@ the branch tip and the pin; update the pin file after reviewing a kernel
 change).  It is driven through `scripts/build-kernel.sh`
 (`components/nexus5/kernel-configs/7.3.config`, `all.banlist` enforced;
 release requires `CONFIG_UNIX` and `CONFIG_MEMFD_CREATE` for the camera
-process).  The signer is a static ARM CMake build (`components/goldfish/`).
+process, plus the power-supply/battery/extcon drivers used by the battery
+indicator: `CONFIG_POWER_SUPPLY`, `CONFIG_BATTERY_MAX17040`,
+`CONFIG_CHARGER_QCOM_SMBB`, `CONFIG_CHARGER_BQ24190`, `CONFIG_EXTCON`,
+`CONFIG_EXTCON_QCOM_SPMI_MISC`).  The signer is a static ARM CMake build (`components/goldfish/`).
 
 ```sh
 bash scripts/build-image.sh --dev       # goldfish-nexus-dev.img
