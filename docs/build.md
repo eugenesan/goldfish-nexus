@@ -48,11 +48,11 @@ an existing PlatformIO.  Non-build callers can set
 
 ## Nexus 5 target (Linux 7.3 only)
 
-The kernel comes from the shared `../linux` tree (`KERNEL_TREE`) driven
-through `scripts/build-kernel.sh` (branch
-`qcom-msm8974-7.3.y-wipe`, `components/nexus5/kernel-configs/7.3.config`,
-`all.banlist` enforced).  The signer is a static ARM CMake build
-(`components/goldfish/`).
+The kernel comes from the [`eugenesan/linux-msm8974` branch
+`qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe) (clone next to this checkout as
+`../linux` or set `KERNEL_TREE`), driven through `scripts/build-kernel.sh`
+(`components/nexus5/kernel-configs/7.3.config`, `all.banlist` enforced).
+The signer is a static ARM CMake build (`components/goldfish/`).
 
 ```sh
 bash scripts/build-image.sh --dev       # goldfish-nexus-dev.img

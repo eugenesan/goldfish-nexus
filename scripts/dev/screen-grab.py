@@ -86,9 +86,10 @@ def main():
                 continue
             arr = np.frombuffer(raw[:expected], dtype=np.uint8)
             arr = arr.reshape(page_h, stride)[:, : width * 4]
-            # fb memory is RGBA byte order (our flush swaps LVGL's
-            # XRGB words to match the MDP pipe; see bsp_nexus5.c).
-            arr = arr.reshape(page_h, width, 4)[:, :, [0, 1, 2]]
+            # Mainline fbdev is XRGB8888, which is BGRX in memory
+            # (first byte = blue; see bsp_nexus5.c: flush copies LVGL
+            # verbatim once s_msmfb_gone).  Reorder to RGB for PNG.
+            arr = arr.reshape(page_h, width, 4)[:, :, [2, 1, 0]]
             img = Image.fromarray(np.ascontiguousarray(arr), "RGB")
             if not args.full:
                 img = img.resize((width // 2, page_h // 2), Image.LANCZOS)

@@ -234,7 +234,7 @@ what remains accepted risk.
    pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
    mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used; verified 2026-12-25 by
    two consecutive `--clean --release` builds producing byte-identical images
-   (`3bd70efb…`, logical words `lemon fan broccoli bullet`) and identical
+   (`823d5750…`, logical words `month extend change hen`) and identical
    logical SHA-256.  Manifests are produced only by `--clean` builds
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
@@ -422,7 +422,7 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
 - **G14:** manifest only on `--clean` builds; toolchain identity/versions +
   `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs; two clean
   release builds after the Linux 7.3.11 + Goldfish v0.6.0 rebase verified byte-identical
-  2026-12-25 (`3bd70efb…`, logical words `lemon fan broccoli bullet`).
+  2026-12-25 (`823d5750…`, logical words `month extend change hen`).
   Manifest generation/signing and supply authenticity are handled by the
   GitHub CI workflow (`.github/workflows/ci.yml`, build provenance
   attestations); upstream build authenticity is out of scope.
@@ -460,7 +460,7 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   drivers/camera stack.  Hardware/physical attacks and upstream build
   authenticity are out of scope.
 - Reproducible release builds are verified locally on two clean builds
-  (`3bd70efb…` after the Linux 7.3.11 + Goldfish v0.6.0 rebase); GitHub CI
+  (`823d5750…` after the Linux 7.3.11 + Goldfish v0.6.0 rebase); GitHub CI
   (`.github/workflows/ci.yml`) rebuilds twice, checks byte-identical
   image+manifest, uploads the release artifacts and attests them with
   GitHub build provenance (`gh attestation verify`).  Local manifests are

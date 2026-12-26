@@ -10,7 +10,7 @@ are in `archive/`.
 | | |
 |---|---|
 | upstream base | Goldfish `v0.6.0` (`1f3aa8b`) via `goldfish/` submodule (fork `eugenesan/goldfish` master, MIT) |
-| kernel | Linux **7.3 only**, `qcom-msm8974-7.3.y-wipe` rebased onto v7.3.11 (declared LTS through end of 2028), shared `../linux` tree |
+| kernel | Linux **7.3 only**, [`qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe) rebased onto v7.3.11 (declared LTS through end of 2028), cloned as `../linux` or `KERNEL_TREE` |
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified, not yet delivery-flashed) |
@@ -94,7 +94,7 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   unified vectors, GPT verify ok).  183 Unity, 133 e2e, 228 deterministic
   screenshots.  Reproducible release builds after both rebases verified
   2026-12-25: two clean builds -> identical image sha256
-  (`3bd70efb…`), logical words `lemon fan broccoli bullet`.
+  (`823d5750…`), logical words `month extend change hen`.
   Hardware only: release delivery test to `recovery` (only when told; dev
   flow remains `fastboot boot`), and stale-BCB boot verification with
   `boot-recovery` / `bootonce-bootloader` contents (normal boot, Vol+ gate

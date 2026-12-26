@@ -1,7 +1,7 @@
 # goldfish-nexus
 
 A stateless Bitcoin signer for the LG Nexus 5, ported from
-[Goldfish](https://github.com/getAlby/goldfish) (upstream `v0.6.0` (`1f3aa8b`), MIT).
+[Goldfish](https://github.com/getAlby/goldfish) (upstream `v0.6.0`, commit `1f3aa8b`, MIT).
 [Goldfish](https://github.com/getAlby/goldfish) is a camera-based,
 native-segwit signer: seeds are created from dice rolls, coin flips or
 drawn words, transactions are scanned in as QR codes, reviewed on
@@ -12,10 +12,18 @@ kern-nexus project. It is not part of kern-nexus: that project's phone
 image stays untouched and remains the default boot; goldfish-nexus
 ships parallel dev/release images (`goldfish-nexus-{dev,release}.img`).
 
-On the phone, a release image lives in the `recovery` partition: hold
-Volume Up while powering on to start the signer, release it and the
-phone boots Android normally. Dev images are RAM-booted over fastboot
-for testing and are never flashed to `boot`.
+On the phone, a release image lives in the `recovery` partition by default:
+hold Volume Up while powering on to start the signer; a plain power-on
+boots Android normally. Dev images are RAM-booted over fastboot for testing
+and are never flashed to `boot`.
+
+## Screenshots
+
+| Home | Menu | About |
+| --- | --- | --- |
+| ![Home screen](docs/screenshot-home.png) | ![Menu](docs/screenshot-menu.png) | ![About page](docs/screenshot-about.png) |
+
+Captured from the Nexus 5 dev image (release images share the same UI).
 
 ## What it does
 
@@ -33,10 +41,11 @@ for testing and are never flashed to `boot`.
   hub (identify, info, list, delete). PIN-first with the secure
   channel required; any printable 4–16 character PIN.
 - Device screens: battery indicator, RAM-only Settings (brightness,
-  screensaver, session timeout), an About page with battery state and
-  the device fingerprint (words plus partition hashes to compare
-  against an expected image manifest), and a power-off page that shows
-  the fingerprint before wiping and shutting down.
+  screensaver, session timeout), an About page with battery state,
+  Device fingerprint, Recovery (logical) and Boot (logical) hashes
+  (words plus full SHA-256 to compare against the image manifest), and a
+  power-off page that shows the device fingerprint before wiping and
+  shutting down.
 - A desktop simulator (X11 window, scripted headless runs) exercises
   the whole UI without a phone, and is where most development happens.
 
@@ -66,8 +75,10 @@ for testing and are never flashed to `boot`.
 ## How it runs
 
 One static ARM binary is PID 1 (supervisor) on bare Linux 7.3
-(declared LTS, from the shared `../linux` tree next to this checkout;
-the build enforces that branch, clean). It mounts only
+(declared LTS, [eugenesan/linux-msm8974 branch
+`qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe),
+rebased on stable v7.3.11; clone it next to this checkout as `../linux`
+or set `KERNEL_TREE`, and the build enforces that branch, clean). It mounts only
 proc/sysfs/devtmpfs — no device-storage handling at all — forks the
 app under the supervisor, and serves the camera and the SeedKeeper
 card from in-process children. The 240×426 logical UI is scaled to
@@ -80,8 +91,35 @@ transfer and kernel logs.
 
 ## Quick start
 
+### Install a CI-built release image (phone)
+
+CI publishes a signed release on every version tag (GitHub **Releases**;
+tag names may be `v*` or numeric, e.g. `0.0.1-rc1`).  Download
+`goldfish-nexus-release.img`, its `.manifest` and `SHA256SUMS`, then verify
+them before flashing:
+
+```sh
+sha256sum -c SHA256SUMS
+gh attestation verify goldfish-nexus-release.img --repo eugenesan/goldfish-nexus
+gh attestation verify goldfish-nexus-release.img.manifest --repo eugenesan/goldfish-nexus
+
+# install on the phone (default delivery: recovery only; never flash a dev image)
+fastboot flash recovery goldfish-nexus-release.img
+# to try without flashing:
+fastboot boot goldfish-nexus-release.img    # hold Vol+ during the startup gate
+```
+
+GitHub Releases also contain the manifest and `SHA256SUMS`; the workflow
+attests all three files with GitHub build provenance.  See
+[`docs/security.md`](docs/security.md) for the trusted-baseline procedure
+and optional Android-mitigation install to both `boot` and `recovery`.
+
+### Build from source / simulator
+
 ```sh
 git clone <this-repo> && cd goldfish-nexus
+git clone --branch qcom-msm8974-7.3.y-wipe \
+  https://github.com/eugenesan/linux-msm8974.git ../linux
 bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless; NOT --recurse-submodules)
 bash scripts/build-deps.sh          # verify/fetch pinned archives into the checkout
 bash scripts/build-sim.sh           # build simulator -> /tmp/goldfish-nexus/artifacts/build/pio/sim/program
@@ -90,26 +128,90 @@ bash scripts/run-tests.sh           # 183 Unity tests + SeedKeeper/nexus5 host s
 PYTHON=$(bash scripts/setup-e2e.sh) \
   PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 133 e2e tests against the project sim
 
-# Nexus 5 (shared ../linux kernel tree; dev image via fastboot boot, never flash boot)
+# Nexus 5 dev image (built from the kernel branch linked above)
 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-dev.img
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) builds the simulator, runs the
-host/e2e/screenshot checks, and produces a reproducible release image +
-manifest with GitHub build-provenance attestations; verify downloads with
-`gh attestation verify <file> --repo eugenesan/goldfish-nexus` and
-`sha256sum -c SHA256SUMS`.  See `docs/build.md` and `docs/security.md` for the
-supply-chain and trusted-baseline (factory image → flash → fastboot →
-About fingerprint) procedures.
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on version tags (`v*` or numeric like
+`0.0.1-rc1`) and manual dispatch only — not on every push or PR.  On
+`ubuntu-26.04` runners it:
+- runs the simulator build, host unit suite, e2e suite and two deterministic
+  screenshot runs (compared with `diff`);
+- checks out the exact kernel branch and goldfish submodule, builds the
+  release image clean twice and requires byte-identical image + manifest;
+- cross-checks manifest and image SHA-256, uploads `goldfish-nexus-release.img`,
+  its manifest and `SHA256SUMS`, and creates GitHub build-provenance
+  attestations (`actions/attest-build-provenance@v4`);
+- on a version tag, publishes a GitHub Release.
 
 `bash scripts/run-sim.sh` opens the interactive 240×320 X11 window
 (set `DISPLAY`). Builds use the pinned PlatformIO venv from
 `scripts/setup-pio.requirements`; wrappers create it automatically
 under `artifacts/deps/pio-venv` when no `pio` is found.
 
+## Safe usage
+
+The full security model, limitations and secure-use checklist are in
+[`docs/security.md`](docs/security.md).  The short version for a real device:
+
+### Establish a trusted baseline
+a. Install the latest stock Nexus 5 factory image — Android 6.0.1
+   (M4B30Z, Dec 2016) from
+   https://developers.google.com/android/images#hammerhead — for a known
+   baseline and to clear prior state.
+b. Download and verify the latest goldfish-nexus release image + manifest
+   (`sha256sum -c SHA256SUMS` and the GitHub artifact attestation).
+c. Flash the verified release image to `recovery` and/or `boot` (default:
+   `recovery`; flashing the release image to both `boot` and `recovery` is
+   the recommended mitigation when choosing to remove co-installed Android).
+   Never flash a dev image.
+d. `fastboot boot` the same firmware image (or a manifest-matched dev image
+   built from the same commit) from a trusted host for the measurement; a
+   running installed image can only be tamper-evidence.
+e. Open Menu → About (Analyze Device): confirm `Recovery (logical)` matches
+   the manifest's logical SHA-256 (and `Boot (logical)` too when installed
+   to `boot`), and record the full `Device fingerprint` SHA-256.  The 4
+   words are convenience only; if measurement is incomplete or mismatched,
+   do not enter a seed or PIN.
+f. Store the phone and card in tamper-evident/separate custody.  If device
+   alternation is suspected, repeat from (a) to (e) with fresh factory and
+   verified firmware.
+g. During normal use, comparing the displayed `Device fingerprint` (About or
+   Power off page) with the recorded baseline is sufficient; compare the
+   full SHA-256 if in doubt.
+
+### Day-to-day safety
+- Start the signer only from a complete power-off with USB disconnected:
+  hold Volume Up while powering on.  Do not enter it from a running or
+  crashed Android or from charger boot.  A missed Vol+ gate powers off
+  safely (release wipe path) instead of rebooting into a boot loop.
+- Power off from the menu (or let the session timeout fire; default 300 s)
+  and disconnect USB first.  The screensaver (default 60 s) blanks the
+  screen but is not a lock; there is no device PIN and the seed stays in
+  RAM until power-off/session timeout.
+- If the expected wipe power-off did not happen (missing completion blink,
+  unexpected reboot or panic), treat RAM as potentially unwiped: boot the
+  signer again and power off normally, or force the bootloader with
+  Power + Volume-Down and choose **Power off** there; do not boot Android
+  with potentially unwiped RAM.
+- Treat SeedKeeper cards as trusted external devices: use SeedKeeper →
+  Identify and compare the words **and** full SHA-256 before entering the
+  PIN; prefer trusted cards and dice/coin/drawn seeds for highest assurance.
+  Cards are not paired/pinned — the card is trusted by the user.
+- Unified sighash `0x21` is shown as `UNIFIED|ALL`; it is for XBT, not BTC,
+  and is the user's choice — sign only when the warning matches your intent.
+  Native segwit only (P2WPKH, `wsh(sortedmulti)`).
+
 ## Project layout
 
+- Kernel: [eugenesan/linux-msm8974, branch
+  `qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe)
+  (Linux 7.3.11 stable + MSM8974/Nexus 5 platform, camera/NFC and RAM-wipe
+  changes).  Not vendored here; clone next to this checkout as `../linux`
+  or point `KERNEL_TREE` at it.
 - `goldfish/` — submodule of our fork `eugenesan/goldfish` (branch
   `master`); `goldfish/firmware/` holds the Goldfish application, sim,
   unit tests and e2e tests. Daily firmware work, rebases onto

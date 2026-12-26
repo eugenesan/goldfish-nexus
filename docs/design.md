@@ -13,7 +13,9 @@ in `camera.md`; historical reports in `archive/`.
 
 - **Target/delivery:** one static ARMv7 hard-float binary is PID 1
   (supervisor) on bare Linux 7.3 (`qcom-msm8974-7.3.y-wipe`, declared
-  LTS through end of 2028) from the shared `../linux` tree; `env.sh`
+  LTS through end of 2028) from
+  [`eugenesan/linux-msm8974` branch `qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe)
+  (cloned next to this checkout as `../linux` or `KERNEL_TREE`); `env.sh`
   verifies the tree is at that branch tip and clean.  Dev images are
   `fastboot boot`ed only (never flash `boot`); release images are
   delivered to `recovery`.  Normal delivery starts the signer only
@@ -37,7 +39,8 @@ in `camera.md`; historical reports in `archive/`.
   kernel wipe boot signals completion with a second blink burst from
   `qcom_wipe_poweroff()` and programs the PMIC PON PS_HOLD type to
   shutdown so the device stays off instead of warm-resetting into
-  Android (shared-kernel change, `../linux` `wipe.c`).
+  Android (shared-kernel change, `arch/arm/mach-qcom/wipe.c` in the
+  kernel branch linked above).
   Security model, accepted residual risks and secure-use rules are in
   `security.md`; modem/radio and TrustZone/QSEECOM posture is in
   `hardware.md` (imported kern investigation, checked against this
