@@ -82,6 +82,28 @@ pushing anything; do not publish or deliver an image until the CI pre-release
 has passed the local-vs-CI hash check (and hardware validation for
 release-affecting changes).
 
+### Scripted alternative
+
+`scripts/release.sh` automates the local preparation and verification steps
+below.  It intentionally does **not** call `scripts/setup-toolchain.sh`;
+install/verify the matching pinned toolchain first (see `Build` above), then:
+
+```sh
+bash scripts/release.sh prep vX.Y.Z-rc1            # steps 1–2: preflight, local tag, two clean builds + compare
+bash scripts/release.sh push vX.Y.Z-rc1            # step 3: push prepared source/tag (no toolchain needed)
+bash scripts/release.sh verify vX.Y.Z-rc1          # steps 5–6: download/verify CI assets, compare with local build
+bash scripts/release.sh promote vX.Y.Z-rc1         # step 7 GitHub Pre-release -> release
+```
+
+`prep <tag> --skip-tests` skips the host tests/screenshots for a rebuild-only
+rerun.  Only `prep` requires the cross toolchain; `push`, `verify`, and
+`promote` operate on the prepared tag/artifacts and CI release without it.
+The prep step saves the reproducible local candidate and manifest under
+`$GOLDFISH_NEXUS_TMP/artifacts/tests/release-prep/<tag>/local.img(.manifest)`
+for `verify`.  Hardware testing/delivery (`fastboot boot`/`fastboot flash`)
+and final hardware validation remain manual.  The detailed manual steps below
+remain the reference and can be followed individually.
+
 1. **Freeze and run local preflight (no push yet).**
    ```sh
    git status --short
