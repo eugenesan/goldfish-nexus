@@ -120,7 +120,9 @@ grep -q "qcom_wipe_poweroff" "$KERNEL_TREE/arch/arm/mach-qcom/wipe.c" || {
 required=(CONFIG_QCOM_RAM_WIPE CONFIG_INIT_ON_FREE_DEFAULT_ON CONFIG_INIT_ON_ALLOC_DEFAULT_ON
           CONFIG_UNIX CONFIG_MEMFD_CREATE
           CONFIG_POWER_SUPPLY CONFIG_BATTERY_MAX17040 CONFIG_CHARGER_QCOM_SMBB
-          CONFIG_CHARGER_BQ24190 CONFIG_EXTCON CONFIG_EXTCON_QCOM_SPMI_MISC)
+          CONFIG_CHARGER_BQ24190 CONFIG_EXTCON CONFIG_EXTCON_QCOM_SPMI_MISC
+          CONFIG_SOFTLOCKUP_DETECTOR CONFIG_HARDLOCKUP_DETECTOR
+          CONFIG_HARDLOCKUP_DETECTOR_BUDDY CONFIG_BOOTPARAM_HARDLOCKUP_PANIC)
 if [ "$VARIANT" = "release" ]; then
     required+=(CONFIG_QCOM_RAM_WIPE_ON_POWEROFF CONFIG_PANIC_ON_OOPS)
 fi
@@ -129,6 +131,16 @@ for sym in "${required[@]}"; do
         echo "build-kernel: required kernel option $sym is not enabled in $OUT/.config" >&2
         exit 1; }
 done
+for opt in CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=1; do
+    grep -qx "$opt" "$OUT/.config" || {
+        echo "build-kernel: required kernel option $opt is not set in $OUT/.config" >&2
+        exit 1; }
+done
+if [ "$VARIANT" = "release" ]; then
+    grep -qx "# CONFIG_QCOM_RAM_WIPE_TEST_TRIGGER is not set" "$OUT/.config" || {
+        echo "build-kernel: release build must not enable the wipe test trigger" >&2
+        exit 1; }
+fi
 
 if [ "$CONFIG_ONLY" = "1" ]; then
     echo "kernel(7.3-$VARIANT): config only -> $OUT/.config"
