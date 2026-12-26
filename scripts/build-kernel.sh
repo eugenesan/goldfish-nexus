@@ -57,7 +57,7 @@ KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-goldfish}"
 KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-goldfish}"
 export KBUILD_BUILD_TIMESTAMP KBUILD_BUILD_USER KBUILD_BUILD_HOST
 
-OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-bare-$VARIANT}"
+OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-$VARIANT}"
 if [ "$VARIANT" = "dev" ]; then
     CFG="$ROOT/components/nexus5/kernel-configs/7.3-dev.config"
 else

@@ -65,7 +65,7 @@ The main product trade-off is capability, not feasibility: Goldfish is
 deliberately narrower than Kern (native segwit + `wsh(sortedmulti)` only;
 no taproot, legacy, miniscript, BBQr input, NFC/SeedKeeper, PIN, or
 persistence). That narrowness is also its security story. Recommendation:
-ship it as a separate image (`goldfish-nexus-bare-<kind>-{dev,release}.img`)
+ship it as a separate image (`goldfish-nexus-<kind>-{dev,release}.img`)
 coexisting with the Kern images, and decide later whether it becomes the
 default.
 
@@ -270,7 +270,7 @@ The port should **not** fork the Nexus platform. Reusable as-is:
   `env.sh`, `build-deps.sh`, `bootimg.py` packing with measured header
   defaults, sidecar `.img.manifest` with sha256/fingerprint/pack args,
   publish step) — a Goldfish variant only needs a different app binary
-  and output names (`goldfish-nexus-bare-<kind>-{dev,release}.img`).
+  and output names (`goldfish-nexus-<kind>-{dev,release}.img`).
 - **Device loop**: dev shells on UART/ACM, YMODEM `rx/sx`, `push-kern.py`,
   `screen-grab.py`, `reboot-fastboot.sh` (marker-clear → native reboot →
   adb fallback) — all app-agnostic.
@@ -437,7 +437,7 @@ New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
   Montserrat 14), `LV_MEM_SIZE` sized for 1080×1920 layers.
 - Build integration: `scripts/build-image.sh --goldfish` (or a sibling
   `build-image-goldfish.sh` during bring-up) reusing kernel/deps/pack/
-  manifest machinery; output names `goldfish-nexus-bare-<kind>-*.img`.
+  manifest machinery; output names `goldfish-nexus-<kind>-*.img`.
 - Exit criteria: functional signer on dev image at 240×320 logical UI
   scaled into the panel (fast path) — type words, scan SeedQR, sign a
   testnet PSBT from a camera photo feed or live camera; revised UI entry
@@ -496,7 +496,7 @@ New `components/goldfish/` (CMake target `goldfish-nexus`, modeled on
   menu hosts SeedKeeper new and load; Back up menu after loading the seed
   gets SeedKeeper save; hamburger menu opens the SeedKeeper maintenance
   hub (§4.6/§4.9).
-- **D4 — Coexistence:** separate `goldfish-nexus-bare-*` images alongside
+- **D4 — Coexistence:** separate `goldfish-nexus-*` images alongside
   `kern-nexus-bare-*` in the new `goldfish-nexus` project; Kern images
   remain the default until Goldfish passes the same device verification.
 
@@ -714,7 +714,7 @@ shape. The Nexus build follows kern-nexus's proven pattern instead:
   `build-deps.sh --only arm` (mbedTLS for the PSA shim; zlib only if
   camd linkage needs it) and `build-image.sh` (add `--app goldfish` or a
   sibling script during bring-up), publishing
-  `goldfish-nexus-bare-<kind>-{dev,release}.img` + `.img.manifest` with
+  `goldfish-nexus-<kind>-{dev,release}.img` + `.img.manifest` with
   the same provenance pattern as kern images. Kernel configs are copied
   from kern-nexus (`components/nexus5/kernel-configs/`); the 7.3
   deferred-probe kernel fix is already in all four mainline branches.
@@ -823,7 +823,7 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 > `../goldfish-nexus/firmware`) as a separate project (borrowing
 > platform code/knowledge from kern-nexus, with provenance recorded per
 > file) targeting the LG Nexus 5 as parallel bare images
-> (`goldfish-nexus-bare-<kind>-*.img`). Read
+> (`goldfish-nexus-<kind>-*.img`). Read
 > `../goldfish-nexus/docs/bootstrap.md` first (feasibility, phases 0–4;
 > decisions D1–D4 are taken: pure stateless/no PIN, power-off via the
 > hamburger PowerOff page + long-press power, NFC/SeedKeeper required per
@@ -887,7 +887,7 @@ Copy everything below into a fresh session in `/home/user/Develop/src/kern-nexus
 > - Image integration: extend `scripts/build-image.sh` (kernel selection
 >   from `scripts/env.sh` `kernel_kind_normalize`, `build-deps.sh` for ARM
 >   deps, `bootimg.py` packing, sidecar `.img.manifest` with sha256 +
->   fingerprint + pack args, publish to `artifacts/goldfish-nexus-bare-…`).
+>   fingerprint + pack args, publish to `artifacts/goldfish-nexus-…`).
 >   Do not disturb existing `kern-nexus-bare-*` names.
 >
 > **Verification:** host first — Task 0 sim build + headless scripted

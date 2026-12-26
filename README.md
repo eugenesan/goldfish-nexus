@@ -10,7 +10,7 @@ a self-contained bare Linux image (its own kernel and initramfs, no
 Android), borrowing Nexus 5 platform code from the separate
 kern-nexus project. It is not part of kern-nexus: that project's phone
 image stays untouched and remains the default boot; goldfish-nexus
-ships parallel dev/release images (`goldfish-nexus-bare-{dev,release}.img`).
+ships parallel dev/release images (`goldfish-nexus-{dev,release}.img`).
 
 On the phone, a release image lives in the `recovery` partition: hold
 Volume Up while powering on to start the signer, release it and the
@@ -92,7 +92,7 @@ PYTHON=$(bash scripts/setup-e2e.sh) \
 
 # Nexus 5 (shared ../linux kernel tree; dev image via fastboot boot, never flash boot)
 bash scripts/build-image.sh --dev
-fastboot boot artifacts/goldfish-nexus-bare-dev.img
+fastboot boot artifacts/goldfish-nexus-dev.img
 ```
 
 GitHub Actions (`.github/workflows/ci.yml`) builds the simulator, runs the

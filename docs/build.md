@@ -37,11 +37,11 @@ an existing PlatformIO.  Non-build callers can set
 - `release-image`: clones `eugenesan/linux-msm8974` branch
   `qcom-msm8974-7.3.y-wipe`, builds `--clean --release` twice and requires
   byte-identical image+manifest, checks manifest vs image SHA-256, uploads
-  `goldfish-nexus-bare-release.img`, its `.manifest`, and `SHA256SUMS`,
+  `goldfish-nexus-release.img`, its `.manifest`, and `SHA256SUMS`,
   and (on non-PR runs) creates GitHub build-provenance attestations with
   `actions/attest-build-provenance@v4`.  Tag pushes (including numeric tags like `0.0.1-rc1`) also create a
   GitHub Release.  Verify a downloaded artifact with
-  `gh attestation verify goldfish-nexus-bare-release.img --repo eugenesan/goldfish-nexus`
+  `gh attestation verify goldfish-nexus-release.img --repo eugenesan/goldfish-nexus`
   (and likewise for the manifest/SHA256SUMS) plus `sha256sum -c SHA256SUMS`.
   The workflow needs the current outer, goldfish fork, and kernel branch
   commits pushed so it can fetch them.
@@ -55,10 +55,10 @@ through `scripts/build-kernel.sh` (branch
 (`components/goldfish/`).
 
 ```sh
-bash scripts/build-image.sh --dev       # goldfish-nexus-bare-dev.img
-bash scripts/build-image.sh --release   # goldfish-nexus-bare-release.img
+bash scripts/build-image.sh --dev       # goldfish-nexus-dev.img
+bash scripts/build-image.sh --release   # goldfish-nexus-release.img
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev   # reuse the built kernel
-fastboot boot artifacts/goldfish-nexus-bare-dev.img   # dev: NEVER flash boot
+fastboot boot artifacts/goldfish-nexus-dev.img   # dev: NEVER flash boot
 ```
 
 Release images are delivered to `recovery` only, and only when told.

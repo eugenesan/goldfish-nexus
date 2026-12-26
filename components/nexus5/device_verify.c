@@ -299,7 +299,6 @@ static int gpt_entry_valid(const uint8_t *e, uint32_t esz, uint64_t disk_sectors
 }
 
 static int gpt_load_info(int fd, gpt_info_t *gi) {
-  uint8_t bh[512];
   memset(gi, 0, sizeof(*gi));
   if (ioctl(fd, BLKGETSIZE64, &gi->disk_sz) != 0) {
     struct stat st;

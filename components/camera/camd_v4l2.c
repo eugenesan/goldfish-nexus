@@ -99,7 +99,10 @@ static int ml_find_sensor_subdev(char *out, size_t outsz)
 		return -1;
 	while ((e = readdir(d))) {
 		if (!strncmp(e->d_name, "v4l-subdev", 10)) {
-			snprintf(out, outsz, "/dev/%s", e->d_name);
+			if (outsz < 6)
+				break;
+			snprintf(out, outsz, "/dev/%.*s", (int)outsz - 6,
+				 e->d_name);
 			closedir(d);
 			return 0;
 		}
@@ -597,7 +600,7 @@ static int ml_open_lens(void)
 	if (!d)
 		return -1;
 	while ((e = readdir(d)) != NULL) {
-		char path[128], name[64];
+		char path[300], name[64];
 		FILE *f;
 		int fd;
 

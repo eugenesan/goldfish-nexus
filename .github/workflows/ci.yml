@@ -18,7 +18,7 @@ env:
 jobs:
   host:
     name: Host tests (sim, unit, e2e, screenshots)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout outer repository
         uses: actions/checkout@v4
@@ -66,7 +66,7 @@ jobs:
   release-image:
     name: Release image, manifest, provenance
     needs: host
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       id-token: write
@@ -115,36 +115,36 @@ jobs:
       - name: Stage release artifacts
         run: |
           mkdir -p dist
-          cp artifacts/goldfish-nexus-bare-release.img dist/
-          cp artifacts/goldfish-nexus-bare-release.img.manifest dist/
+          cp artifacts/goldfish-nexus-release.img dist/
+          cp artifacts/goldfish-nexus-release.img.manifest dist/
           (cd dist && sha256sum \
-            goldfish-nexus-bare-release.img \
-            goldfish-nexus-bare-release.img.manifest > SHA256SUMS)
-          manifest_sha="$(sed -n 's/^sha256: //p' dist/goldfish-nexus-bare-release.img.manifest | head -1)"
-          image_sha="$(sha256sum dist/goldfish-nexus-bare-release.img | cut -d' ' -f1)"
+            goldfish-nexus-release.img \
+            goldfish-nexus-release.img.manifest > SHA256SUMS)
+          manifest_sha="$(sed -n 's/^sha256: //p' dist/goldfish-nexus-release.img.manifest | head -1)"
+          image_sha="$(sha256sum dist/goldfish-nexus-release.img | cut -d' ' -f1)"
           test -n "$manifest_sha"
           test "$manifest_sha" = "$image_sha"
           cat dist/SHA256SUMS
 
       - name: Verify clean-build reproducibility
         run: |
-          first="$(sha256sum artifacts/goldfish-nexus-bare-release.img | cut -d' ' -f1)"
-          cp artifacts/goldfish-nexus-bare-release.img.manifest /tmp/manifest.first
+          first="$(sha256sum artifacts/goldfish-nexus-release.img | cut -d' ' -f1)"
+          cp artifacts/goldfish-nexus-release.img.manifest /tmp/manifest.first
           bash scripts/build-image.sh --clean --release
-          second="$(sha256sum artifacts/goldfish-nexus-bare-release.img | cut -d' ' -f1)"
+          second="$(sha256sum artifacts/goldfish-nexus-release.img | cut -d' ' -f1)"
           test "$first" = "$second"
-          cmp /tmp/manifest.first artifacts/goldfish-nexus-bare-release.img.manifest
+          cmp /tmp/manifest.first artifacts/goldfish-nexus-release.img.manifest
           echo "reproducible release image: $second"
 
       - name: Attest image provenance
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/goldfish-nexus-bare-release.img
+          subject-path: dist/goldfish-nexus-release.img
 
       - name: Attest manifest provenance
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/goldfish-nexus-bare-release.img.manifest
+          subject-path: dist/goldfish-nexus-release.img.manifest
 
       - name: Attest checksums provenance
         uses: actions/attest-build-provenance@v4

@@ -158,7 +158,8 @@ set_source_files_properties(
 
 target_compile_options(goldfish-nexus PRIVATE
   -O2 -ffunction-sections -fdata-sections
-  -fno-exceptions -fno-rtti
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
   -Wall -Wextra -Wno-unused-parameter -Wno-unused-function
   -Wno-sign-compare -Wno-missing-field-initializers
   -fstack-protector-strong -D_FORTIFY_SOURCE=2

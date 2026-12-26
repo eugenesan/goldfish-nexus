@@ -11,11 +11,11 @@
 # shared ../linux tree (KERNEL_TREE), branch qcom-msm8974-7.3.y-wipe.
 #   --dev      shell + busybox, no-wipe kernel (poweroff does not detour
 #              through the wipe boot; see 7.3-dev.config)
-#              (default) -> artifacts/goldfish-nexus-bare-dev.img(+.manifest)
+#              (default) -> artifacts/goldfish-nexus-dev.img(+.manifest)
 #   --release  no shell, no busybox, wipe-on-poweroff kernel
-#              -> artifacts/goldfish-nexus-bare-release.img(+.manifest)
+#              -> artifacts/goldfish-nexus-release.img(+.manifest)
 #   --autostart  skip the Vol+ gate (dev default; --no-autostart re-enables)
-#   --no-publish build only into $GOLDFISH_NEXUS_BUILD/boot-goldfish-bare-{dev,release}.img
+#   --no-publish build only into $GOLDFISH_NEXUS_BUILD/boot-goldfish-{dev,release}.img
 #   --clean  wipe this variant's kernel out dir, goldfish build dir,
 #            ramdisk work dir and the ARM dep installs first, then build
 #            from source.  Sibling entries below artifacts/ are preserved.
@@ -62,12 +62,12 @@ fi
 
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
 export SOURCE_DATE_EPOCH LC_ALL=C
-PUBLISH_NAME="bare-$VARIANT"
-KERNEL_OUT_BARE="${KERNEL_OUT_BARE:-$GOLDFISH_NEXUS_BUILD/ko-bare-$VARIANT}"
+PUBLISH_NAME="$VARIANT"
+KERNEL_OUT_VARIANT="${KERNEL_OUT_VARIANT:-$GOLDFISH_NEXUS_BUILD/ko-$VARIANT}"
 GOLDFISH_BIN="$GOLDFISH_NEXUS_BUILD/goldfish-nexus-$VARIANT"
 GOLDFISH_BUILD_DIR="$GOLDFISH_NEXUS_BUILD/gf-$VARIANT"
-WORK="$GOLDFISH_NEXUS_BUILD/bare-rd-$VARIANT"
-OUT="$GOLDFISH_NEXUS_BUILD/boot-goldfish-bare-${VARIANT}.img"
+WORK="$GOLDFISH_NEXUS_BUILD/rd-$VARIANT"
+OUT="$GOLDFISH_NEXUS_BUILD/boot-goldfish-${VARIANT}.img"
 MANIFEST="$OUT.manifest"
 
 if [ "$CLEAN" = "1" ]; then
@@ -75,7 +75,7 @@ if [ "$CLEAN" = "1" ]; then
         echo "build-image: --clean conflicts with SKIP_KERNEL/SKIP_GOLDFISH (unsetting both)" >&2
         SKIP_KERNEL=0; SKIP_GOLDFISH=0
     fi
-    gf_clean_target "$KERNEL_OUT_BARE" "$GOLDFISH_BUILD_DIR" "$WORK" \
+    gf_clean_target "$KERNEL_OUT_VARIANT" "$GOLDFISH_BUILD_DIR" "$WORK" \
         "$GOLDFISH_NEXUS_BUILD/busybox-armhf" \
         "$GOLDFISH_NEXUS_BUILD/busybox-src" \
         "$GOLDFISH_BIN" "$OUT"
@@ -84,13 +84,13 @@ fi
 bash "$ROOT/scripts/build-deps.sh" --only arm >/dev/null
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
-    export KERNEL_OUT="$KERNEL_OUT_BARE"
+    export KERNEL_OUT="$KERNEL_OUT_VARIANT"
     export KERNEL_TREE
     bash scripts/build-kernel.sh "--$VARIANT"
 fi
-KERNEL_IMG="$KERNEL_OUT_BARE/arch/arm/boot/zImage-dtb"
-[ -f "$KERNEL_IMG" ] || { echo "no bare kernel at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
-echo "bare kernel: 7.3 ($VARIANT)"
+KERNEL_IMG="$KERNEL_OUT_VARIANT/arch/arm/boot/zImage-dtb"
+[ -f "$KERNEL_IMG" ] || { echo "no kernel image at $KERNEL_IMG (unset SKIP_KERNEL)" >&2; exit 1; }
+echo "kernel image: 7.3 ($VARIANT)"
 
 if [ "${SKIP_GOLDFISH:-0}" != "1" ]; then
     bash scripts/build-goldfish.sh "--$VARIANT"
@@ -155,9 +155,9 @@ if [ "${BARE_BUSYBOX:-1}" = "1" ]; then
                     echo "slink /bin/$app busybox 777 0 0"
                 done
             } >> "$LIST"
-            echo "bare image: busybox included ($BUSYBOX_BIN)"
+            echo "image: busybox included ($BUSYBOX_BIN)"
         else
-            echo "bare image: release has no busybox (no shell, no storage tools)"
+            echo "image: release has no busybox (no shell, no storage tools)"
         fi
     fi
 fi
@@ -262,7 +262,7 @@ if [ "$PUBLISH" = "1" ]; then
     publish_image "$PUBLISH_NAME" "$OUT"
 else
     sha256sum "$OUT"
-    echo "bare image: $OUT"
+    echo "image: $OUT"
     echo "manifest:   $MANIFEST"
 fi
 if [ "$VARIANT" = "release" ]; then

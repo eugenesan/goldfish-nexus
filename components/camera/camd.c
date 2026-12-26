@@ -125,7 +125,6 @@ static uint64_t now_ns(void);
 #include "cam_capture.h"
 #include "cam_cycle_preview.h"
 #include "cam_chromatrix.h"
-#include "cam_chromatrix_offline.h"
 #include "cam_actuator.h"
 #include "sensor_config.h"
 #include "sensor_live.h"
@@ -377,7 +376,7 @@ static int sensor_write_regs_as(const struct imx179_reg *regs, int n,
 {
 	struct msm_camera_i2c_reg_setting set;
 	struct msm_camera_i2c_reg_array *arr;
-	int i, words = 0;
+	int i;
 
 	arr = malloc(n * sizeof(*arr));
 	if (!arr)
@@ -2806,9 +2805,11 @@ static void *client_thread(void *arg)
 	int *wh = (int *)arg;
 	int width = wh[0], height = wh[1];
 	unsigned char *bufs[8];
-	struct v4l2_format fmt;
 	struct v4l2_requestbuffers rb;
+#ifndef CAMD_V4L2
+	struct v4l2_format fmt;
 	struct v4l2_plane planes[3];
+#endif
 	int fd, i, n;
 
 	while (!server_ready) {
@@ -3000,7 +3001,9 @@ static void *client_thread(void *arg)
 #endif /* CAMD_V4L2 setup vs 3.4 setup */
 	static unsigned last_requests;
 	static int idle;
+#ifndef KRUX_RELEASE
 	static int no_frame;
+#endif
 	static int qfail;
 	/*
 	 * The stream has stalled when the same buffer keeps coming back
@@ -3015,7 +3018,9 @@ static void *client_thread(void *arg)
 		struct v4l2_buffer buf;
 		struct pollfd pfd = { .fd = fd, .events = POLLIN };
 		int r;
+#ifndef KRUX_RELEASE
 		int cfg_ok = 0;
+#endif
 		uint64_t p0 = now_ns(), p1 = 0, p2 = 0, p3 = 0;
 #ifdef CAMD_V4L2
 		p1 = p2 = p3 = p0; /* skipped ISP/CPP blocks leave them stale */
@@ -3176,7 +3181,9 @@ static void *client_thread(void *arg)
 			nanosleep(&ts, NULL);
 			continue;
 		}
+#ifndef KRUX_RELEASE
 		no_frame = 0;
+#endif
 		p4 = now_ns();
 		{
 #ifdef CAMD_V4L2
@@ -3272,7 +3279,9 @@ static void *client_thread(void *arg)
 		{
 			const unsigned char *src_y, *src_uv;
 			void *p_y = MAP_FAILED, *p_uv = MAP_FAILED;
+#ifndef CAMD_V4L2
 			size_t y_sz = (size_t)width * height;
+#endif
 			size_t uv_sz = (size_t)width * height / 2;
 
 			/*
@@ -3420,7 +3429,6 @@ static void *client_thread(void *arg)
 					uint64_t t_dem = 0, t_ds = 0;
 					{
 						static unsigned short *mid;
-						static unsigned char *smooth;
 						static int *sx0_tab, *sx1_tab;
 						const unsigned char *dsrc = src_y;
 						int mx, my, sy, sx;
@@ -3435,6 +3443,7 @@ static void *client_thread(void *arg)
 								       (size_t)out_h * out_w * 2);
 							}
 #ifndef CAMD_V4L2
+							static unsigned char *smooth;
 							if (!two &&
 							    isp_stream_src !=
 							    PIX_VIEWFINDER) {
@@ -3676,6 +3685,9 @@ static void *client_thread(void *arg)
 					}
 					{
 						static int dn;
+						(void)td0;
+						(void)t_dem;
+						(void)t_ds;
 						if ((++dn % 50) == 0)
 							printf("[down] demosaic %.1f ms, "
 							       "downscale %.1f ms, "
@@ -3850,7 +3862,7 @@ static void *client_thread(void *arg)
 			 * black frame.
 			 */
 			if (published && latest_mean >= 10) {
-				static int phase, step, best_step, settle;
+				static int phase, step, best_step;
 				static int final_settle;
 				static int coarse_best_step, fine_best_step;
 				static unsigned long coarse_sum;
@@ -3891,7 +3903,6 @@ static void *client_thread(void *arg)
 						printf("[af] refocus ignored (sweeping)\n");
 						goto af_done;
 					}
-					settle = 0;
 					/* Let POWER refocus even when a fixed step was
 					 * configured; the sweep overrides it. */
 					focus_step = -1;
@@ -4005,7 +4016,6 @@ static void *client_thread(void *arg)
 					 * green-gradient metric averages over the
 					 * whole 1080x1080 window (~580k samples). */
 					unsigned long score = af_sharpness(latest_y);
-					settle = 0;
 					if (phase == 0) {
 						phase = 1;
 						step = 0;
@@ -4120,8 +4130,7 @@ static void *client_thread(void *arg)
 								 * the whole range. */
 								local_search = 0;
 								phase = 0;
-								settle = 0;
-								printf("[af] local weak, full sweep\n");
+											printf("[af] local weak, full sweep\n");
 							} else {
 								/* Prefer the fine peak when it is
 								 * comparable to the coarse one; the
@@ -4173,7 +4182,6 @@ static void *client_thread(void *arg)
 			af_done: ;
 				}
 			}
-proc_done:
 #ifndef CAMD_V4L2
 			if (p_y != MAP_FAILED) munmap(p_y, y_sz);
 			if (p_uv != MAP_FAILED) munmap(p_uv, uv_sz);

@@ -61,7 +61,7 @@ items for review.
   `lvgl_wipe_free()`.
 - Scripts: `build-kernel.sh`, `build-goldfish.sh`, `build-image.sh`,
   `build-busybox.sh`, `build-fsck.sh`, borrowed `bootimg.py`, adapted
-  `image-fingerprint.py`; outputs `artifacts/goldfish-nexus-bare-7.3-dev.img`
+  `image-fingerprint.py`; outputs `artifacts/goldfish-nexus-7.3-dev.img`
   (+ manifest), never `boot`-flashed. Pinned busybox 1.36.1 and e2fsprogs
   1.47.2 archives added to `artifacts/downloads/`.
 - `selftest_goldfish.cpp` (dev-only): device `--selftest vectors|cam|sk`
@@ -82,7 +82,7 @@ items for review.
   `--kernel 3.4 --dev`: both compile to static ARM binaries (3.4 uses
   camd's downstream backend, 7.3 uses CAMD_V4L2).
 - `SKIP_KERNEL=1 bash scripts/build-image.sh --dev --kernel 7.3`: repacked
-  and published `artifacts/goldfish-nexus-bare-7.3-dev.img` +
+  and published `artifacts/goldfish-nexus-7.3-dev.img` +
   `.manifest`; kernel build from shared `../linux`
   (`qcom-msm8974-7.3.y-wipe`) with `all.banlist` check passed.
 

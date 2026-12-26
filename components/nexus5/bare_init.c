@@ -834,7 +834,7 @@ static void shell_ps(int fd, int with_stacks) {
   while ((e = readdir(d)) != NULL) {
     if (e->d_name[0] < '0' || e->d_name[0] > '9')
       continue;
-    char path[64];
+    char path[300];
     char cmd[160];
     cmd[0] = '\0';
     snprintf(path, sizeof(path), "/proc/%s/cmdline", e->d_name);
@@ -869,7 +869,7 @@ static void shell_ps(int fd, int with_stacks) {
     shell_print(fd, "  %-6s %c %s\r\n", e->d_name, state, cmd[0] ? cmd : "(kernel?)");
 
     if (with_stacks && budget > 0) {
-      char tpath[80];
+      char tpath[300];
       snprintf(tpath, sizeof(tpath), "/proc/%s/task", e->d_name);
       DIR *td = opendir(tpath);
       if (!td)
@@ -878,7 +878,7 @@ static void shell_ps(int fd, int with_stacks) {
       while ((te = readdir(td)) != NULL && budget > 0) {
         if (te->d_name[0] < '0' || te->d_name[0] > '9')
           continue;
-        char spath[96];
+        char spath[560];
         snprintf(spath, sizeof(spath), "/proc/%s/task/%s/stack", e->d_name, te->d_name);
         int sf = open(spath, O_RDONLY | O_CLOEXEC);
         if (sf < 0)
@@ -1109,7 +1109,7 @@ static void shell_dispatch(int fd, char *line) {
         while ((de = readdir(proc)) != NULL) {
           if (!isdigit((unsigned char)de->d_name[0]))
             continue;
-          char spath[64];
+          char spath[300];
           char sbuf[256];
           snprintf(spath, sizeof(spath), "/proc/%s/stat", de->d_name);
           int pf = open(spath, O_RDONLY | O_CLOEXEC);
@@ -1222,7 +1222,7 @@ static int acm_wr(const char *path, const char *val) {
 
 static int bare_acm_configfs(void) {
   char p[256];
-  char udc[64] = "";
+  char udc[300] = "";
   DIR *d;
   struct dirent *e;
 
@@ -1250,16 +1250,22 @@ static int bare_acm_configfs(void) {
          "acm");
   mkdir("/sys/kernel/config/usb_gadget/g1/functions", 0755);
   mkdir("/sys/kernel/config/usb_gadget/g1/functions/acm.usb0", 0755);
-  symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb0",
-          "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb0");
+  if (symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb0",
+              "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb0") != 0 &&
+      errno != EEXIST)
+    bare_log("acm link usb0: %s", strerror(errno));
   /* Dedicated transfer + log endpoints (ttyGS1/Goldfish-xfer, ttyGS2/kmsg):
    * multiplexing transfers over the shell tty wedged grabs reliably. */
   mkdir("/sys/kernel/config/usb_gadget/g1/functions/acm.usb1", 0755);
-  symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb1",
-          "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb1");
+  if (symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb1",
+              "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb1") != 0 &&
+      errno != EEXIST)
+    bare_log("acm link usb1: %s", strerror(errno));
   mkdir("/sys/kernel/config/usb_gadget/g1/functions/acm.usb2", 0755);
-  symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb2",
-          "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb2");
+  if (symlink("/sys/kernel/config/usb_gadget/g1/functions/acm.usb2",
+              "/sys/kernel/config/usb_gadget/g1/configs/c.1/acm.usb2") != 0 &&
+      errno != EEXIST)
+    bare_log("acm link usb2: %s", strerror(errno));
 
   d = opendir("/sys/class/udc");
   if (d) {
@@ -1991,7 +1997,7 @@ static int fw_serve(const char *entry, const char *fwname) {
 }
 
 struct fw_seen {
-  char entry[80];
+  char entry[256];
   ino_t ino;
   time_t ctime;
   time_t first_seen;
@@ -2034,7 +2040,7 @@ int bare_fw_main(void) {
         /* Datagram: "add@<path>\0KEY=VAL\0..." — find FIRMWARE= and
          * the entry name (last component of the devpath). */
         char fwname[96] = "";
-        char entry[80] = "";
+        char entry[256] = "";
         const char *devpath = strchr(buf, '@');
         if (devpath && devpath < buf + n) {
           devpath++;
@@ -2065,7 +2071,7 @@ int bare_fw_main(void) {
         }
         if (fwname[0] && entry[0]) {
           struct stat st;
-          char dp[128];
+          char dp[512];
           snprintf(dp, sizeof(dp), "/sys/class/firmware/%s", entry);
           if (stat(dp, &st) == 0) {
             for (int i = 0; i < nseen; i++) {
@@ -2095,7 +2101,7 @@ int bare_fw_main(void) {
       while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] == '.')
           continue;
-        char dirpath[128];
+        char dirpath[512];
         snprintf(dirpath, sizeof(dirpath), "/sys/class/firmware/%s", e->d_name);
         struct stat st;
         if (stat(dirpath, &st) != 0)
@@ -2109,7 +2115,7 @@ int bare_fw_main(void) {
         if (seenit >= 0) {
           /* Known entry: abort only if still unserved after 2 s. */
           if (!seen[seenit].served && time(NULL) - seen[seenit].first_seen > 2) {
-            char path[160];
+            char path[560];
             snprintf(path, sizeof(path), "%s/loading", dirpath);
             int lf = open(path, O_WRONLY | O_CLOEXEC);
             if (lf >= 0) {
@@ -2135,8 +2141,8 @@ int bare_fw_main(void) {
       closedir(d);
       int w = 0;
       for (int i = 0; i < nseen; i++) {
-        char dirpath[128];
-        snprintf(dirpath, sizeof(dirpath), "/sys/class/firmware/%s", seen[i].entry);
+        char dirpath[512];
+        snprintf(dirpath, sizeof(dirpath), "/sys/class/firmware/%.255s", seen[i].entry);
         struct stat st;
         if (stat(dirpath, &st) == 0 && st.st_ino == seen[i].ino &&
             st.st_ctime == seen[i].ctime) {

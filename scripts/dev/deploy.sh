@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy goldfish-nexus.
 #
-#   bash scripts/dev/deploy.sh fastboot [IMAGE]   fastboot boot a dev image (default artifacts/goldfish-nexus-bare-dev.img)
+#   bash scripts/dev/deploy.sh fastboot [IMAGE]   fastboot boot a dev image (default artifacts/goldfish-nexus-dev.img)
 #   bash scripts/dev/deploy.sh recovery [IMAGE]   flash a release image to recovery (asks)
 #
 # Never flashes boot.
@@ -13,7 +13,7 @@ MODE="${1:-fastboot}"
 
 case "$MODE" in
   fastboot)
-    IMG="${2:-$ROOT/artifacts/goldfish-nexus-bare-dev.img}"
+    IMG="${2:-$ROOT/artifacts/goldfish-nexus-dev.img}"
     [ -f "$IMG" ] || { echo "no image: $IMG" >&2; exit 1; }
     if ! fastboot devices | grep -q .; then
       adb reboot bootloader 2>/dev/null || true
@@ -23,7 +23,7 @@ case "$MODE" in
     fastboot boot "$IMG"
     ;;
   recovery)
-    IMG="${2:-$ROOT/artifacts/goldfish-nexus-bare-release.img}"
+    IMG="${2:-$ROOT/artifacts/goldfish-nexus-release.img}"
     [ -f "$IMG" ] || { echo "no image: $IMG" >&2; exit 1; }
     echo "This writes the recovery partition only: $IMG"
     printf "Type RECOVERY to continue: "
