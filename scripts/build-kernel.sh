@@ -117,7 +117,7 @@ fi
 grep -q "qcom_wipe_poweroff" "$KERNEL_TREE/arch/arm/mach-qcom/wipe.c" || {
     echo "build-kernel: wipe.c lacks qcom_wipe_poweroff" >&2
     exit 1; }
-required=(CONFIG_QCOM_RAM_WIPE CONFIG_INIT_ON_FREE_DEFAULT_ON CONFIG_INIT_ON_ALLOC_DEFAULT_ON)
+required=(CONFIG_QCOM_RAM_WIPE CONFIG_INIT_ON_FREE_DEFAULT_ON CONFIG_INIT_ON_ALLOC_DEFAULT_ON CONFIG_UNIX CONFIG_MEMFD_CREATE)
 if [ "$VARIANT" = "release" ]; then
     required+=(CONFIG_QCOM_RAM_WIPE_ON_POWEROFF CONFIG_PANIC_ON_OOPS)
 fi

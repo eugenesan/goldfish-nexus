@@ -139,6 +139,13 @@ gf_clean_generated_roots() {
 gf_kernel_resolve_tree() {
     KERNEL_BRANCH="qcom-msm8974-7.3.y-wipe"
     local root="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+    KERNEL_PIN_FILE="$root/components/nexus5/kernel-commit"
+    [ -f "$KERNEL_PIN_FILE" ] || {
+        echo "kernel: missing pinned commit file $KERNEL_PIN_FILE" >&2; return 1; }
+    KERNEL_PIN="$(tr -d '[:space:]' < "$KERNEL_PIN_FILE")"
+    case "$KERNEL_PIN" in
+        *[!0-9a-f]*|'') echo "kernel: bad commit in $KERNEL_PIN_FILE" >&2; return 1 ;;
+    esac
     KERNEL_TREE="${KERNEL_TREE:-$root/../linux}"
     [ -f "$KERNEL_TREE/Makefile" ] || {
         echo "kernel: no kernel tree at $KERNEL_TREE (set KERNEL_TREE to the shared ../linux checkout)" >&2
@@ -158,11 +165,16 @@ gf_kernel_resolve_tree() {
         echo "  fix: git -C $KERNEL_TREE switch $KERNEL_BRANCH" >&2
         return 1
     fi
+    if [ "$actual" != "$KERNEL_PIN" ]; then
+        echo "kernel: $KERNEL_TREE HEAD ($actual) does not match pinned commit $KERNEL_PIN" >&2
+        echo "  update $KERNEL_PIN_FILE after reviewing the kernel change" >&2
+        return 1
+    fi
     if [ "${KERNEL_ALLOW_DIRTY:-0}" != "1" ] &&
        [ -n "$(git -C "$KERNEL_TREE" status --porcelain --untracked-files=no)" ]; then
         echo "kernel: $KERNEL_TREE has tracked modifications; commit/stash or set KERNEL_ALLOW_DIRTY=1" >&2
         git -C "$KERNEL_TREE" status --short
         return 1
     fi
-    export KERNEL_TREE KERNEL_BRANCH
+    export KERNEL_TREE KERNEL_BRANCH KERNEL_PIN KERNEL_PIN_FILE
 }
