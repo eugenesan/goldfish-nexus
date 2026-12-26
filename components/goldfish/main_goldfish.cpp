@@ -103,6 +103,8 @@ static void ui_cmd_run(char *line) {
     for (const char *p = arg; *p; p++)
       ui_sk_pin_key(*p - '0');
     ui_sk_pin_ok();
+  } else if (strcmp(cmd, "sk_send_pin") == 0) {
+    ui_sk_card_confirm();
   } else if (strcmp(cmd, "sk_cancel") == 0) {
     ui_sk_cancel();
   } else if (strcmp(cmd, "label") == 0 && arg) {

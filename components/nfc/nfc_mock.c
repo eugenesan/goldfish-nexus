@@ -77,6 +77,7 @@ static int active_card;
 /* Fault injection for the e2e worker/cancel/swap/replay tests. */
 static void mock_init(void);
 static int mock_delay_ms;
+static volatile int mock_cancelled;
 static int mock_drop_after_login;
 static int mock_swap_on_drop;
 static int mock_login_seen;
@@ -282,6 +283,7 @@ void kern_nfc_mock_reset(void) {
   memset(cards, 0, sizeof(cards));
   active_card = 0;
   mock_delay_ms = 0;
+  mock_cancelled = 0;
   mock_drop_after_login = 0;
   mock_swap_on_drop = 0;
   mock_login_seen = 0;
@@ -1006,7 +1008,7 @@ static int mock_wait_ms(kern_nfc_t *r, int timeout_ms) {
   (void)r;
   (void)timeout_ms;
   mock_init();
-  return 0;
+  return mock_cancelled ? -1 : 0;
 }
 static int mock_reactivate(kern_nfc_t *r) {
   (void)r;
@@ -1018,8 +1020,18 @@ static int mock_transmit(kern_nfc_t *r, const uint8_t *apdu, size_t apdu_len,
   (void)r;
   if (!resp || !resp_len)
     return -1;
-  if (mock_delay_ms > 0)
-    usleep((useconds_t)mock_delay_ms * 1000);
+  if (mock_cancelled)
+    return -1;
+  if (mock_delay_ms > 0) {
+    int left = mock_delay_ms;
+    while (left > 0) {
+      int slice = left > 10 ? 10 : left;
+      usleep((useconds_t)slice * 1000);
+      if (mock_cancelled)
+        return -1;
+      left -= slice;
+    }
+  }
   if (mock_drop_next_armed) {
     mock_drop_next_armed = 0;
     if (mock_drop_next_swap) {
@@ -1050,6 +1062,8 @@ static void mock_close(kern_nfc_t *r) {
 }
 static void mock_void(void) {}
 static void mock_void_r(kern_nfc_t *r) { (void)r; }
+static void mock_cancel(void) { mock_cancelled = 1; }
+static void mock_reset_cancel(void) { mock_cancelled = 0; }
 
 const kern_nfc_reader_ops_t kern_nfc_mock_ops = {
     .open = mock_open,
@@ -1059,8 +1073,8 @@ const kern_nfc_reader_ops_t kern_nfc_mock_ops = {
     .wait_card_ms = mock_wait_ms,
     .reactivate = mock_reactivate,
     .transmit = mock_transmit,
-    .cancel = mock_void,
-    .reset_cancel = mock_void,
+    .cancel = mock_cancel,
+    .reset_cancel = mock_reset_cancel,
     .close = mock_close,
 };
 #endif /* KERN_NFC_BACKEND_MOCK */
