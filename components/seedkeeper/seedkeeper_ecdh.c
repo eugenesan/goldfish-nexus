@@ -1,15 +1,16 @@
 /* Raw ECDH x coordinate for the SeedKeeper applet's secure channel.
  *
- * goldfish-nexus: helper copied from kern-nexus
- * kern/components/libwally-core/kern_wally.c (kern 5a0f6cc), without
- * the ESP secret-memory allocator policy.  wally_ecdh() hashes the
- * compressed point with SHA-256, but the SeedKeeper applet's secure
- * channel feeds the x coordinate straight into its HMAC-SHA1 key
- * derivation.  Keeping secp256k1 private to this component lets the
- * applet layer stay free of secp256k1 headers. */
-#include "kern_wally.h"
+ * goldfish-nexus: this helper originated as kern-nexus's kern_wally.c
+ * (kern 5a0f6cc), without the ESP secret-memory allocator policy, and is
+ * kept because the SeedKeeper applet needs the raw x coordinate while
+ * libwally's wally_ecdh() hashes the point first.  Keeping secp256k1
+ * private to the SeedKeeper component leaves the applet layer free of
+ * secp256k1 headers.  Context blinding randomness comes from
+ * seedkeeper_random_bytes() (hardware RNG on the target). */
+#include "seedkeeper_ecdh.h"
+#include "seedkeeper_random.h"
+
 #include <stdbool.h>
-#include <stdio.h>
 #include <string.h>
 #include <secp256k1.h>
 #include <secp256k1_ecdh.h>
@@ -22,26 +23,9 @@ static int ecdh_hash_x(unsigned char *output, const unsigned char *x32,
   return 1;
 }
 
-static int fill_random32(unsigned char seed[32]) {
-  FILE *f = fopen("/dev/urandom", "rb");
-  size_t got = 0;
-  if (!f)
-    return -1;
-  while (got < 32) {
-    size_t n = fread(seed + got, 1, 32 - got, f);
-    if (!n) {
-      fclose(f);
-      return -1;
-    }
-    got += n;
-  }
-  fclose(f);
-  return 0;
-}
-
-int kern_ecdh_raw_x(const unsigned char *peer33, size_t peer33_len,
-                    const unsigned char *priv32, size_t priv32_len,
-                    unsigned char out[32]) {
+int seedkeeper_ecdh_raw_x(const unsigned char *peer33, size_t peer33_len,
+                          const unsigned char *priv32, size_t priv32_len,
+                          unsigned char out[32]) {
   /* Per-call context, randomized for side-channel blinding: a shared
    * static context is neither thread-safe nor blinded.  This helper
    * runs on SeedKeeper NFC handshakes only, so the create cost is
@@ -57,7 +41,8 @@ int kern_ecdh_raw_x(const unsigned char *peer33, size_t peer33_len,
                                  SECP256K1_CONTEXT_VERIFY);
   if (!ctx)
     return -1;
-  if (fill_random32(seed) != 0 || secp256k1_context_randomize(ctx, seed) != 1) {
+  if (seedkeeper_random_bytes(seed, sizeof(seed)) != 0 ||
+      secp256k1_context_randomize(ctx, seed) != 1) {
     secp256k1_context_destroy(ctx);
     return -1;
   }

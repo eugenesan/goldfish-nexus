@@ -29,7 +29,8 @@
 #include <mbedtls/sha256.h>
 
 #if SEEDKEEPER_SECURE_CHANNEL
-#include "kern_wally.h"
+#include "seedkeeper_ecdh.h"
+#include "seedkeeper_random.h"
 #include <mbedtls/aes.h>
 #include <mbedtls/md.h>
 #include <wally_crypto.h>
@@ -178,19 +179,55 @@ static void sk_trace(const char *what, int value) {
 #endif
 }
 
-static int sk_random(uint8_t *out, size_t len) {
 #if defined(ESP_PLATFORM)
+int seedkeeper_random_bytes(uint8_t *out, size_t len) {
+  if (!out && len)
+    return -1;
   esp_fill_random(out, len);
   return 0;
+}
 #else
-  int fd = open("/dev/urandom", O_RDONLY);
-  ssize_t got;
+static int sk_read_random_path(const char *path, uint8_t *out, size_t len) {
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  size_t got = 0;
   if (fd < 0)
     return -1;
-  got = read(fd, out, len);
+  while (got < len) {
+    ssize_t n = read(fd, out + got, len - got);
+    if (n <= 0)
+      break;
+    got += (size_t)n;
+  }
   close(fd);
-  return got == (ssize_t)len ? 0 : -1;
+  if (got != len) {
+    memset(out, 0, len);
+    return -1;
+  }
+  return 0;
+}
+
+int seedkeeper_random_bytes(uint8_t *out, size_t len) {
+  if (!out && len)
+    return -1;
+  /* Target uses the Qualcomm PRNG hwrng driver directly and fails closed;
+   * host simulator/tests fall back to /dev/urandom when no hwrng exists. */
+  static const char *const paths[] = {
+      "/dev/hwrng",
+      "/dev/hw_random",
+#if !defined(GOLDFISH_NEXUS_TARGET)
+      "/dev/urandom",
 #endif
+      NULL,
+  };
+  for (int i = 0; paths[i]; i++)
+    if (sk_read_random_path(paths[i], out, len) == 0)
+      return 0;
+  return -1;
+}
+#endif
+
+static int sk_random(uint8_t *out, size_t len) {
+  return seedkeeper_random_bytes(out, len);
 }
 
 static int sk_hmac_sha1(const uint8_t *key, size_t key_len, const uint8_t *data,
@@ -220,7 +257,7 @@ static int sk_aes_cbc(const uint8_t key[16], uint8_t iv[16], const uint8_t *in,
  * libwally component so secp256k1 stays private there. */
 static int sk_ecdh_x(const uint8_t peer33[33], const uint8_t priv[32],
                      uint8_t out[32]) {
-  return kern_ecdh_raw_x(peer33, 33, priv, 32, out);
+  return seedkeeper_ecdh_raw_x(peer33, 33, priv, 32, out);
 }
 
 /* Keepalive: the BCM2079x drops an idle ISO-DEP link after ~0.3 s. */

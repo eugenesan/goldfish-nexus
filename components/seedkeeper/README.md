@@ -42,7 +42,10 @@ make test
 The mock transport tests cover select/PIN/status/list/import/export/reset,
 the BIP39 payload, malformed responses and lost-command retry.  They build
 with the secure channel off, so they need only mbedTLS; the firmware build
-compiles the secure path (mbedTLS + libwally's raw-ECDH helper).
+compiles the secure path (mbedTLS + `seedkeeper_ecdh.c`'s raw-ECDH helper).
+Session/blinding randomness uses `/dev/hwrng` on the signer target (fails
+closed if absent) and falls back to `/dev/urandom` only in host/sim builds;
+it is never used for seed entropy.
 
 ## Card authentikey (verified against hardware 2026-12-07)
 

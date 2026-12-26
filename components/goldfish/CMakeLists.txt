@@ -134,10 +134,10 @@ add_executable(goldfish-nexus
   ${QUIRC_SOURCES}
   "${WALLY_DIR}/src/amalgamation/combined.c"
   ${COMP_DIR}/seedkeeper/seedkeeper.c
+  ${COMP_DIR}/seedkeeper/seedkeeper_ecdh.c
   ${COMP_DIR}/nfc/nfc.c
   ${COMP_DIR}/nfc/nfc_bcm2079x.c
   ${COMP_DIR}/nfc/nfc_nci.c
-  ${GOLDFISH_DIR}/kern_wally.c
   ${GOLDFISH_DIR}/main_goldfish.cpp
   ${GOLDFISH_DIR}/platform_goldfish.cpp
   $<$<BOOL:${GOLDFISH_BARE_SHELL}>:${GOLDFISH_DIR}/selftest_goldfish.cpp>
