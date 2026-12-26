@@ -79,7 +79,7 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   bootloader-compatible UTF-16/terminator duplicate checks protect both
   boot and recovery; two host tests added); F4 crash-wipe documented
   mitigation (second wipe boot
-  with four-blink completion; another firmware boot+power-off or
+  with a few quick completion blinks; another firmware boot+power-off or
   Vol-+Power bootloader Power off without charger; flash release to both
   `boot` and `recovery` so Android cannot start); F5 CI hardened (pinned
   kernel commit; pinned Ubuntu 26.04 snapshot toolchain script; final
@@ -106,13 +106,14 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   Device smoke-test passed before the follow-up fixes (7.3.11 uname, SHA-256
   self-test 0 failures, 166/166 unified vectors, GPT verify ok).  183 Unity,
   136 e2e, 228 deterministic screenshots.  Reproducible release builds after
-  both rebases verified 2026-12-25 (`823d5750…`, logical words
-  `month extend change hen` before the follow-up fixes; refreshed release
-  hash after follow-up fixes recorded in `security.md` and below).
+  both rebases verified 2026-12-25 before the follow-up fixes (`823d5750…`,
+  logical words `month extend change hen`); after the follow-up fixes two
+  clean builds verified (`92c44fc1…`, logical words `idle vague crazy kid`,
+  outer `0360c35`, goldfish `d0882a5`, kernel `e769008`).
   Hardware only: flash/boot a new release image and verify camera scanning
   with `CONFIG_UNIX=y`, release delivery to `recovery` (only when told; dev
-  flow remains `fastboot boot`), power-off wipe second boot/four-blink
-  completion, forced crash/panic wipe, and stale-BCB boot verification with
+  flow remains `fastboot boot`), power-off wipe second boot with a few quick
+  completion blinks, forced crash/panic wipe, and stale-BCB boot verification with
   `boot-recovery` / `bootonce-bootloader` contents; clear only the first
   2 KiB of `misc` once from dev/TWRP if needed (never erase the whole
   partition; the lock byte is at `+0x4010`).

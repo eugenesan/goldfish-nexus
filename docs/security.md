@@ -200,8 +200,8 @@ what remains accepted risk.
    attached can enter the bootloader's charger boot path (Android kernel);
    the power-off page warns; disconnect USB before powering off.  **Crash /
    unexpected-behavior mitigation:** a normal wipe power-off performs a
-   short second (wipe) boot and signals completion with the notification-light
-   blink burst (four blinks) before powering off.  If that second boot with
+   short second (wipe) boot and signals completion with a few quick
+   notification-light blinks before powering off.  If that second boot with
    the completion blink does not occur (or there is an unexpected reboot or
    panic), assume the wipe failed and treat RAM as potentially unwiped:
    perform another firmware boot and power off normally (another power-off
@@ -261,8 +261,8 @@ what remains accepted risk.
    pinned.  Deterministic inputs (fixed kernel timestamp/user/host, initramfs
    mtime, `gzip -9n`, `SOURCE_DATE_EPOCH`) are used; verified 2026-12-25 by
    two consecutive `--clean --release` builds producing byte-identical images
-   (`823d5750…`, logical words `month extend change hen`) and identical
-   logical SHA-256.  Manifests are produced only by `--clean` builds
+   (`92c44fc1…`, logical words `idle vague crazy kid`, after the follow-up
+   fixes) and identical logical SHA-256.  Manifests are produced only by `--clean` builds
    and record full commit IDs, kernel config, toolchain identity and epoch;
    they are unsigned and come from the same channel as the image, so trust
    still depends on a trusted source/independent channel.  Manifest
@@ -361,12 +361,12 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   not unload the seed.  Keep Settings → Session timeout enabled (default
   300 s) and short; remember settings are RAM-only and reset each boot.
   The power menu warning about USB power is real: with a cable attached the
-  wipe power-off can take the charger-boot path instead.  If the expected
-  wipe power-off: a normal wipe power-off performs a short second (wipe) boot
-  and signals completion with the notification-light blink burst (four
-  blinks) before powering off.  If that second boot with the completion blink
-  does not happen (or an unexpected reboot/panic occurs), assume the wipe
-  failed and treat RAM as potentially unwiped: perform another firmware boot
+  wipe power-off can take the charger-boot path instead.  A normal wipe
+  power-off performs a short second (wipe) boot and signals completion with
+  a few quick notification-light blinks before powering off.  If that second
+  boot with the completion blink does not happen (or an unexpected
+  reboot/panic occurs), assume the wipe failed and treat RAM as potentially
+  unwiped: perform another firmware boot
   and power off normally (another power-off cycle triggers the wipe), or
   force the bootloader with Volume-Down + Power and choose **Power off** there
   — do this without a charger attached.  Do not boot Android or leave the
@@ -467,8 +467,9 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   secrets offered for load; no label-scan deletion of user secrets.
 - **G14:** manifest only on `--clean` builds; toolchain identity/versions +
   `SOURCE_DATE_EPOCH`; deterministic kernel/initramfs inputs; two clean
-  release builds after the Linux 7.3.11 + Goldfish v0.6.0 rebase verified byte-identical
-  2026-12-25 (`823d5750…`, logical words `month extend change hen`).
+  release builds after the Linux 7.3.11 + Goldfish v0.6.0 rebase and
+  follow-up fixes verified byte-identical 2026-12-25 (`92c44fc1…`, logical
+  words `idle vague crazy kid`).
   Manifest generation/signing and supply authenticity are handled by the
   GitHub CI workflow (`.github/workflows/ci.yml`, build provenance
   attestations); upstream build authenticity is out of scope.
@@ -530,7 +531,7 @@ with real cards or funds**; use a later release built from this tree.
   closed.
 - **F4 (Medium, crash wipe) — accepted with documented mitigation.**  A
   wipe power-off is expected to perform a short second (wipe) boot with a
-  notification-light blink burst (four blinks) before powering off.  If that
+  few quick notification-light blinks before powering off.  If that
   second boot/completion signal does not happen, assume wipe failure and
   perform another firmware boot and power-off (another power-off cycle
   triggers the wipe), or force the bootloader with Volume-Down + Power and
@@ -568,8 +569,8 @@ with real cards or funds**; use a later release built from this tree.
   drivers/camera stack.  Hardware/physical attacks and upstream build
   authenticity are out of scope.
 - Reproducible release builds are verified locally on two clean builds
-  (`823d5750…` after the Linux 7.3.11 + Goldfish v0.6.0 rebase; refreshed
-  hash after follow-up fixes recorded in `status.md`); GitHub CI
+  (`92c44fc1…`, logical words `idle vague crazy kid`, after the follow-up
+  fixes); GitHub CI
   (`.github/workflows/ci.yml`) builds final tags (`v?X.Y.Z`) twice on separate
   fresh runners with ccache disabled and pinned Ubuntu snapshot toolchain
   packages against the pinned kernel commit, checks byte-identical
@@ -581,8 +582,8 @@ with real cards or funds**; use a later release built from this tree.
   and host/e2e tests are reproducible in repeated runs).
 - Hardware verification still pending for the follow-up fixes: flash/boot a
   new release image and test the camera scan with `CONFIG_UNIX=y`, power-off
-  wipe completion (second boot/four-blink signal), a forced crash/panic wipe,
-  and stale-BCB boot modes.  `v0.6.0-rc0` must not be used; publish a new
+  wipe completion (second boot with a few quick completion blinks), a forced
+  crash/panic wipe, and stale-BCB boot modes.  `v0.6.0-rc0` must not be used; publish a new
   release after hardware checks.
 - XBT/BTC selection and SeedKeeper card trust are accepted project decisions
   (explicit warning; trusted card model); no further audit action.

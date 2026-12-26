@@ -215,9 +215,9 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   screen but is not a lock; there is no device PIN and the seed stays in
   RAM until power-off/session timeout.
 - A wipe power-off performs a short second (wipe) boot and signals completion
-  with the notification-light blink burst (four blinks) before powering off.
-  If that second boot with the completion blink does not happen (or an
-  unexpected reboot/panic occurs), assume the wipe failed: perform another
+  with a few quick notification-light blinks before powering off.  If that
+  second boot with the completion blink does not happen (or an unexpected
+  reboot/panic occurs), assume the wipe failed: perform another
   firmware boot and power off normally (another power-off cycle triggers the
   wipe), or force the bootloader with Volume-Down + Power and choose
   **Power off** there — do this without a charger attached.  Do not boot
