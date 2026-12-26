@@ -31,7 +31,7 @@ an existing PlatformIO.  Non-build callers can set
 
 ## GitHub Actions CI
 
-`.github/workflows/ci.yml` runs only on `v*` tag pushes and manual dispatch (not on every branch push or PR):
+`.github/workflows/ci.yml` runs only on version tag pushes (`v*` or numeric like `0.0.1-rc1`) and manual dispatch (not on every branch push or PR):
 - `host`: sparse `goldfish` checkout, simulator build, host unit and e2e
   suites, and two deterministic screenshot runs compared with `diff`;
 - `release-image`: clones `eugenesan/linux-msm8974` branch
@@ -39,7 +39,7 @@ an existing PlatformIO.  Non-build callers can set
   byte-identical image+manifest, checks manifest vs image SHA-256, uploads
   `goldfish-nexus-bare-release.img`, its `.manifest`, and `SHA256SUMS`,
   and (on non-PR runs) creates GitHub build-provenance attestations with
-  `actions/attest-build-provenance@v4`.  Tag pushes `v*` also create a
+  `actions/attest-build-provenance@v4`.  Tag pushes (including numeric tags like `0.0.1-rc1`) also create a
   GitHub Release.  Verify a downloaded artifact with
   `gh attestation verify goldfish-nexus-bare-release.img --repo eugenesan/goldfish-nexus`
   (and likewise for the manifest/SHA256SUMS) plus `sha256sum -c SHA256SUMS`.
