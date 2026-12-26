@@ -53,10 +53,14 @@ what remains accepted risk.
   evidence rests on external hash comparison and physical custody.
 - **Build host:** release artifacts are trusted only as far as the trusted
   build/verification host.  Source archives are SHA-256 pinned and release
-  builds are reproducible under the toolchain recorded in the manifest (CI
-  builds twice cleanly with ccache disabled; see §3.8).  The runner image and
-  exact compiler package are not digest-pinned yet, so local reproduction
-  requires matching the manifest's toolchain versions.
+  builds are reproducible under the toolchain recorded in the manifest (for
+  final release tags CI builds twice on separate fresh runners with ccache
+  disabled and compares bytes; pre-releases/manual runs build once with ccache
+  allowed and are not reproducibility-gated; see §3.8).  Release runners
+  install the pinned Ubuntu 26.04 snapshot toolchain
+  (`scripts/ci-release-toolchain.sh`); the base runner image is not
+  digest-pinned, so local reproduction should run the same script (or match
+  the manifest's toolchain versions).
 
 ## 2. What is in place
 
@@ -264,11 +268,16 @@ what remains accepted risk.
    still depends on a trusted source/independent channel.  Manifest
    generation/signing and supply authenticity are handled by the GitHub CI
    workflow (`.github/workflows/ci.yml`): host tests/e2e/screenshots, a kernel
-   commit pinned in `components/nexus5/kernel-commit`, two clean release
-   builds with ccache disabled checked for identical image+manifest bytes, a
-   manifest/image SHA-256 cross-check, action pins by commit hash, artifact
-   upload, and GitHub build provenance attestations; upstream build
-   authenticity is not a project concern.  Verify an artifact with
+   commit pinned in `components/nexus5/kernel-commit`; final version tags
+   (`v?X.Y.Z`) build twice on separate fresh runners with ccache disabled,
+   pinned Ubuntu 26.04 snapshot toolchain packages
+   (`scripts/ci-release-toolchain.sh`), and compare image/manifest/SHA256SUMS
+   bytes before attesting the exact compared bytes/publishing; pre-release
+   tags and manual runs build once with ccache allowed and are not
+   reproducibility-gated; malformed version tags fail; manifest/image SHA-256
+   cross-check, action pins by commit hash, artifact upload, and GitHub build
+   provenance attestations; upstream build authenticity is not a project
+   concern.  Verify an artifact with
    `gh attestation verify <file> --repo eugenesan/goldfish-nexus` and
    `sha256sum -c SHA256SUMS`.  Compare full SHA-256 values (4 words are
    convenience only).  No on-device update or anti-rollback; flashing is
@@ -528,13 +537,17 @@ with real cards or funds**; use a later release built from this tree.
   choose **Power off** there, without a charger.  Flash the release image to
   both `boot` and `recovery` so Android cannot start.  Forced crash/panic
   wipe testing on hardware remains open.
-- **F5 (Medium, release process) — addressed except runner/toolchain
+- **F5 (Medium, release process) — addressed except base-image digest
   pinning.**  Kernel commit is pinned in `components/nexus5/kernel-commit`
-  and checked by the environment/build/CI; release CI sets `CCACHE_DISABLE=1`
-  and keeps a separate download cache; actions are pinned by commit hash;
-  version detection accepts both `v*` and numeric tags; the manifest records
-  exact toolchain versions.  A digest-pinned toolchain container remains a
-  documented open item.
+  and checked by the environment/build/CI; final tags matching `v?X.Y.Z`
+  build twice on independent fresh runners with ccache disabled and compare
+  bytes, while pre-releases/manual runs build once with ccache and are not
+  gated; malformed version tags fail; actions are pinned by commit hash;
+  version detection accepts both `v*` and numeric tags; the release runners
+  install pinned Ubuntu 26.04 snapshot toolchain packages via
+  `scripts/ci-release-toolchain.sh`; the manifest records exact toolchain
+  versions.  Pinning the base runner image by digest remains a documented
+  optional hardening item.
 - **F6 (Medium, documentation) — fixed.**  Safe-use wording now says a changed
   fingerprint means stop, a matching one is not proof, and normal-use
   comparison assumes restricted access; otherwise assume tampering and follow
@@ -557,14 +570,15 @@ with real cards or funds**; use a later release built from this tree.
 - Reproducible release builds are verified locally on two clean builds
   (`823d5750…` after the Linux 7.3.11 + Goldfish v0.6.0 rebase; refreshed
   hash after follow-up fixes recorded in `status.md`); GitHub CI
-  (`.github/workflows/ci.yml`) rebuilds twice with ccache disabled against the
-  pinned kernel commit, checks byte-identical image+manifest, uploads the
-  release artifacts and attests them with GitHub build provenance
-  (`gh attestation verify`).  Local manifests are unsigned files; supply trust
-  comes from the CI attestation + hash check.  A digest-pinned toolchain
-  container and full PlatformIO dependency pinning remain open build-process
-  hardening items (screenshots and host/e2e tests are reproducible in repeated
-  runs).
+  (`.github/workflows/ci.yml`) builds final tags (`v?X.Y.Z`) twice on separate
+  fresh runners with ccache disabled and pinned Ubuntu snapshot toolchain
+  packages against the pinned kernel commit, checks byte-identical
+  image/manifest, attests the exact compared bytes, and uploads them (RC/manual
+  runs build once with ccache and are not reproducibility-gated).  Local
+  manifests are unsigned files; supply trust comes from the CI attestation +
+  hash check.  Digest-pinning the base runner image and full PlatformIO
+  dependency pinning remain open build-process hardening items (screenshots
+  and host/e2e tests are reproducible in repeated runs).
 - Hardware verification still pending for the follow-up fixes: flash/boot a
   new release image and test the camera scan with `CONFIG_UNIX=y`, power-off
   wipe completion (second boot/four-blink signal), a forced crash/panic wipe,

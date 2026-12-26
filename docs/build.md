@@ -34,24 +34,35 @@ an existing PlatformIO.  Non-build callers can set
 `.github/workflows/ci.yml` runs only on version tag pushes (`v*` or numeric like `0.0.1-rc1`) and manual dispatch (not on every branch push or PR):
 - `host`: sparse `goldfish` checkout, simulator build, host unit and e2e
   suites, and two deterministic screenshot runs compared with `diff`;
+- `classify`: final release tags matching `v?X.Y.Z` (e.g. `v1.2.3` or
+  `1.2.3`) select two isolated builds with ccache disabled; pre-release tags
+  such as `v6.0.0-rc2` and manual runs select one build with ccache enabled
+  and are **not reproducibility-gated**; malformed version tags fail.
 - `release-image`: clones `eugenesan/linux-msm8974` branch
   `qcom-msm8974-7.3.y-wipe`, verifies its HEAD matches the pinned commit in
-  `components/nexus5/kernel-commit`, builds `--clean --release` twice with
-  `CCACHE_DISABLE=1` and requires byte-identical image+manifest, checks
-  manifest vs image SHA-256, uploads `goldfish-nexus-release.img`, its
-  `.manifest`, and `SHA256SUMS`, and (on non-PR runs) creates GitHub
-  build-provenance attestations.  Actions are pinned by commit hash in the
-  workflow.  Tag pushes (including numeric tags like `0.0.1-rc1`) also create
-  a GitHub Release; target version detection accepts both `v*` and numeric
-  tags.  Verify a downloaded artifact with
+  `components/nexus5/kernel-commit`, runs `scripts/ci-release-toolchain.sh`
+  to install the pinned Ubuntu 26.04 snapshot toolchain, builds
+  `--clean --release` per matrix entry on a fresh runner, checks manifest vs
+  image SHA-256, uploads `goldfish-nexus-release.img`, its `.manifest`, and
+  `SHA256SUMS`, and creates GitHub build-provenance attestations.  For final
+  tags the matrix produces two independent artifacts; a separate `publish`
+  job compares image, manifest and `SHA256SUMS` byte-for-byte and attests the
+  exact compared bytes from build 1 before uploading/publishing.  Actions
+  are pinned by commit hash in the workflow.  Tag pushes (including numeric
+  tags like `0.0.1-rc1`) also create a GitHub Release; target version
+  detection accepts both `v*` and numeric tags.  Pre-release/manual artifacts
+  are not reproducibility-gated and may use ccache.  Verify a downloaded artifact with
   `gh attestation verify goldfish-nexus-release.img --repo eugenesan/goldfish-nexus`
   (and likewise for the manifest/SHA256SUMS) plus `sha256sum -c SHA256SUMS`.
   The workflow needs the current outer, goldfish fork, and kernel branch
   commits pushed so it can fetch them.  The manifest records exact
-  gcc/ld/make/python versions; the GitHub runner image and compiler package
-  are not digest-pinned yet, so local reproduction must match the manifest
-  toolchain and disable ccache (`CCACHE_DISABLE=1`).  `v0.6.0-rc0` is not for
-  use; publish a new release after hardware validation.
+  gcc/ld/make/python versions.  Release runners install the pinned Ubuntu
+  26.04 snapshot toolchain (`scripts/ci-release-toolchain.sh`, snapshot
+  `20261225T000000Z` and explicit package versions); the base runner image
+  itself is not digest-pinned, so for local reproduction run
+  `bash scripts/ci-release-toolchain.sh` on Ubuntu 26.04 (or match its
+  package versions) and use `CCACHE_DISABLE=1`.  `v0.6.0-rc0` is not for use;
+  publish a new release after hardware validation.
 
 ## Nexus 5 target (Linux 7.3 only)
 
@@ -78,8 +89,9 @@ outer/goldfish/kernel commit IDs, kernel config variant, `SOURCE_DATE_EPOCH`
 and toolchain identity/versions (gcc/ld/make/python); non-clean builds skip
 the manifest.  Deterministic kernel timestamp/user/host, initramfs mtimes
 (`gen_init_cpio -t`) and `gzip -9n` are used for reproducibility.  For a
-reproducible release check use `CCACHE_DISABLE=1 bash scripts/build-image.sh
---clean --release` in an environment matching the manifest toolchain.  Compare
+reproducible release check use `bash scripts/ci-release-toolchain.sh` (or an
+environment matching the manifest toolchain) and `CCACHE_DISABLE=1 bash
+scripts/build-image.sh --clean --release`.  Compare
 a flashed image against its published manifest (full SHA-256; see
 `security.md`).  Release boot cmdline is quiet (`loglevel=3`, no
 earlycon) and the release kernel disables DEVMEM/DEVPORT/DEBUG_FS with

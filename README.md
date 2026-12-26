@@ -146,15 +146,23 @@ fastboot boot artifacts/goldfish-nexus-dev.img
 - runs the simulator build, host unit suite, e2e suite and two deterministic
   screenshot runs (compared with `diff`);
 - checks out the kernel branch at the commit pinned in
-  `components/nexus5/kernel-commit` plus the goldfish submodule, and builds
-  the release image clean twice with ccache disabled, requiring byte-identical
-  image + manifest;
-- cross-checks manifest and image SHA-256, uploads `goldfish-nexus-release.img`,
-  its manifest and `SHA256SUMS`, and creates GitHub build-provenance
-  attestations with actions pinned by commit hash;
+  `components/nexus5/kernel-commit` plus the goldfish submodule;
+- classifies version tags: final tags matching `v?X.Y.Z` (for example
+  `v1.2.3` or `1.2.3`) build twice on separate fresh runners with ccache
+  disabled and compare image/manifest/SHA256SUMS byte-for-byte before
+  publishing; pre-release tags such as `v6.0.0-rc2` and manual runs build
+  once with ccache enabled and are **not reproducibility-gated**; malformed
+  version tags fail the classifier;
+- installs the pinned Ubuntu 26.04 snapshot toolchain
+  (`scripts/ci-release-toolchain.sh`) identically in each release runner, so
+  parallel apt installs cannot pull different compiler/binutils/make/python
+  packages;
+- cross-checks manifest and image SHA-256, attests the exact compared bytes,
+  uploads `goldfish-nexus-release.img`, its manifest and `SHA256SUMS`, and
+  creates GitHub build-provenance attestations with actions pinned by commit
+  hash;
 - on a version tag, publishes a GitHub Release.  The manifest records exact
-  gcc/ld/make/python versions for matching local builds; the release job is
-  intended to run with `CCACHE_DISABLE=1`.
+  gcc/ld/make/python versions for matching local builds.
 
 `bash scripts/run-sim.sh` opens the interactive 240×320 X11 window
 (set `DISPLAY`). Builds use the pinned PlatformIO venv from

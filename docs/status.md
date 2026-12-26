@@ -82,17 +82,23 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   with four-blink completion; another firmware boot+power-off or
   Vol-+Power bootloader Power off without charger; flash release to both
   `boot` and `recovery` so Android cannot start); F5 CI hardened (pinned
-  kernel commit, ccache disabled for release, actions pinned by SHA,
-  numeric version tags); F6 wording/docs corrected; F7 early Cancel and
+  kernel commit; pinned Ubuntu 26.04 snapshot toolchain script; final
+  `v?X.Y.Z` tags build twice on fresh runners with ccache disabled and
+  compare bytes, RC/manual build once with ccache and are not gated;
+  malformed tags fail; actions pinned by SHA; numeric version tags); F6
+  wording/docs corrected; F7 early Cancel and
   leftover `goldfish-temp` notice fixed.  `v0.6.0-rc0` must not be used
   with real cards or funds; publish a new release after hardware checks.
   Accepted decisions: XBT/BTC notification sufficient; SeedKeeper treatment
   sufficient; Android co-existence user choice (mitigation: flash release to
   both `boot` and `recovery`); hardware/physical attacks and upstream build
   authenticity out of scope.  GitHub CI (`.github/workflows/ci.yml`) runs
-  host tests/e2e/screenshots against the pinned kernel commit, builds the
-  release image twice cleanly with ccache disabled (byte-identical
-  image+manifest check), uploads image/manifest/SHA256SUMS and attests build
+  host tests/e2e/screenshots against the pinned kernel commit; final
+  `v?X.Y.Z` tags install the pinned Ubuntu snapshot toolchain, build the
+  release image twice on separate fresh runners with ccache disabled and
+  compare image/manifest/SHA256SUMS bytes before attesting the exact compared
+  bytes/publishing, while RC/manual runs build once with ccache and are not
+  reproducibility-gated; uploads image/manifest/SHA256SUMS and attests build
   provenance via GitHub artifact attestations; push the outer, goldfish, and
   kernel commits before the workflow can fetch them.
   Kernel branch rebased onto stable v7.3.11; goldfish firmware rebased onto
@@ -115,8 +121,9 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
 - `.gitmodules` still uses the HTTPS fork URL (both remotes are SSH and
   pushed); flipping it to SSH + `git submodule sync` is cosmetic.
 - Optional: Unity/e2e dependency hash pinning; screenshot PNG conversion;
-  digest-pinned toolchain container for exact local reproduction (manifest
-  already records exact toolchain versions).
+  digest-pinned base runner image for exact local reproduction (manifest
+  records exact toolchain versions; release runners already use the pinned
+  Ubuntu snapshot toolchain via `scripts/ci-release-toolchain.sh`).
 - camd.c still carries kern-nexus's compiled-out 3.4 transport branches
   (`CAMD_V4L2=1` always on 7.3); removing them is cosmetic and was not
   worth the regression risk.

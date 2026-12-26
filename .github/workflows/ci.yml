@@ -16,6 +16,48 @@ env:
   LC_ALL: C
 
 jobs:
+  classify:
+    name: Release policy
+    runs-on: ubuntu-26.04
+    outputs:
+      reproducible: ${{ steps.policy.outputs.reproducible }}
+      ccache_disable: ${{ steps.policy.outputs.ccache_disable }}
+      builds: ${{ steps.policy.outputs.builds }}
+    steps:
+      - name: Classify tag for reproducibility and ccache policy
+        id: policy
+        shell: bash
+        run: |
+          ref="${GITHUB_REF:-}"
+          tag="${GITHUB_REF_NAME:-}"
+          if [[ "$ref" == refs/tags/* ]]; then
+            if [[ "$tag" =~ ^(v)?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              # Final release tag: two isolated clean builds on fresh runners,
+              # both with ccache disabled.
+              echo "reproducible=true" >> "$GITHUB_OUTPUT"
+              echo "ccache_disable=1" >> "$GITHUB_OUTPUT"
+              echo 'builds=[1,2]' >> "$GITHUB_OUTPUT"
+              echo "release policy: tag=$tag final/reproducible, 2 independent builds, ccache disabled"
+            elif [[ "$tag" =~ ^(v)?[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z][0-9A-Za-z.-]*$ ]]; then
+              # Pre-release tag: one clean build, ccache allowed, NOT
+              # reproducibility-gated.
+              echo "reproducible=false" >> "$GITHUB_OUTPUT"
+              echo "ccache_disable=0" >> "$GITHUB_OUTPUT"
+              echo 'builds=[1]' >> "$GITHUB_OUTPUT"
+              echo "release policy: tag=$tag pre-release/not gated, 1 build, ccache enabled"
+            else
+              echo "release policy: invalid version tag '$tag' (expected v?X.Y.Z or v?X.Y.Z-pre)" >&2
+              exit 1
+            fi
+          else
+            # Manual dispatch: one clean build, ccache allowed, NOT
+            # reproducibility-gated.
+            echo "reproducible=false" >> "$GITHUB_OUTPUT"
+            echo "ccache_disable=0" >> "$GITHUB_OUTPUT"
+            echo 'builds=[1]' >> "$GITHUB_OUTPUT"
+            echo "release policy: manual run on $tag, not gated, 1 build, ccache enabled"
+          fi
+
   host:
     name: Host tests (sim, unit, e2e, screenshots)
     runs-on: ubuntu-26.04
@@ -65,15 +107,13 @@ jobs:
           echo "screenshots: $(find "$RUNNER_TEMP/shots-a" -name '*.ppm' | wc -l) deterministic frames"
 
   release-image:
-    name: Release image, manifest, provenance
-    needs: host
+    name: Release image ${{ matrix.build }}
+    needs: [host, classify]
     runs-on: ubuntu-26.04
-    env:
-      CCACHE_DISABLE: "1"
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.classify.outputs.builds) }}
     steps:
       - name: Checkout outer repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -81,15 +121,8 @@ jobs:
           submodules: false
           fetch-depth: 0
 
-      - name: Install ARM/kernel build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential ca-certificates cmake curl git pkg-config \
-            gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6-dev-armhf-cross \
-            bc bison flex libssl-dev libelf-dev libncurses-dev \
-            python3 python3-venv python3-pip \
-            bzip2 gzip xz-utils unzip cpio
+      - name: Install pinned Ubuntu snapshot toolchain
+        run: bash scripts/ci-release-toolchain.sh
 
       - name: Checkout goldfish submodule (sparse)
         run: bash scripts/setup-upstream.sh
@@ -111,11 +144,18 @@ jobs:
             exit 1
           fi
 
-      - name: Cache pinned downloads
+      - name: Cache pinned downloads and ccache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: artifacts/downloads
+          path: |
+            artifacts/downloads
+            .gf-build/ccache
           key: release-deps-${{ runner.os }}-${{ hashFiles('scripts/env.sh', 'scripts/setup-pio.requirements', 'goldfish/firmware/platformio.ini', 'goldfish/firmware/e2e/requirements.txt') }}
+
+      - name: Configure ccache policy
+        env:
+          CCACHE_DISABLE_POLICY: ${{ needs.classify.outputs.ccache_disable }}
+        run: echo "CCACHE_DISABLE=$CCACHE_DISABLE_POLICY" >> "$GITHUB_ENV"
 
       - name: Build release image (clean)
         run: bash scripts/build-image.sh --clean --release
@@ -134,36 +174,76 @@ jobs:
           test "$manifest_sha" = "$image_sha"
           cat dist/SHA256SUMS
 
-      - name: Verify clean-build reproducibility
+      - name: Upload build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-build-${{ matrix.build }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Compare builds, attest and publish
+    needs: [classify, release-image]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download build 1
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-build-1
+          path: dist-1
+
+      - name: Download build 2 (final release tags)
+        if: needs.classify.outputs.reproducible == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-build-2
+          path: dist-2
+
+      - name: Compare independent builds
+        if: needs.classify.outputs.reproducible == 'true'
         run: |
-          first="$(sha256sum artifacts/goldfish-nexus-release.img | cut -d' ' -f1)"
-          cp artifacts/goldfish-nexus-release.img.manifest /tmp/manifest.first
-          bash scripts/build-image.sh --clean --release
-          second="$(sha256sum artifacts/goldfish-nexus-release.img | cut -d' ' -f1)"
-          test "$first" = "$second"
-          cmp /tmp/manifest.first artifacts/goldfish-nexus-release.img.manifest
-          echo "reproducible release image: $second"
+          sha1="$(sha256sum dist-1/goldfish-nexus-release.img | cut -d' ' -f1)"
+          sha2="$(sha256sum dist-2/goldfish-nexus-release.img | cut -d' ' -f1)"
+          test "$sha1" = "$sha2"
+          cmp dist-1/goldfish-nexus-release.img dist-2/goldfish-nexus-release.img
+          cmp dist-1/goldfish-nexus-release.img.manifest dist-2/goldfish-nexus-release.img.manifest
+          cmp dist-1/SHA256SUMS dist-2/SHA256SUMS
+          echo "independent clean builds match: $sha1"
+
+      - name: Verify selected release artifacts
+        run: |
+          (cd dist-1 && sha256sum -c SHA256SUMS)
+          manifest_sha="$(sed -n 's/^sha256: //p' dist-1/goldfish-nexus-release.img.manifest | head -1)"
+          image_sha="$(sha256sum dist-1/goldfish-nexus-release.img | cut -d' ' -f1)"
+          test -n "$manifest_sha"
+          test "$manifest_sha" = "$image_sha"
+          cat dist-1/SHA256SUMS
 
       - name: Attest image provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/goldfish-nexus-release.img
+          subject-path: dist-1/goldfish-nexus-release.img
 
       - name: Attest manifest provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/goldfish-nexus-release.img.manifest
+          subject-path: dist-1/goldfish-nexus-release.img.manifest
 
       - name: Attest checksums provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/SHA256SUMS
+          subject-path: dist-1/SHA256SUMS
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: goldfish-nexus-release
-          path: dist/*
+          path: dist-1/*
           if-no-files-found: error
           retention-days: 30
 
@@ -171,4 +251,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist-1/* --verify-tag --generate-notes
