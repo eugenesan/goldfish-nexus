@@ -14,7 +14,7 @@ bash scripts/build-sim.sh         # -> $GOLDFISH_NEXUS_TMP/artifacts/build/pio/s
 bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
 bash scripts/run-sim.sh --shots   # 228 deterministic PPM frames
 bash scripts/run-tests.sh         # 183 Unity tests + SeedKeeper/nexus5 host suites
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 133 e2e
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 136 e2e
 ```
 
 The simulator's SeedKeeper card is virtual by default: an in-memory
@@ -35,24 +35,35 @@ an existing PlatformIO.  Non-build callers can set
 - `host`: sparse `goldfish` checkout, simulator build, host unit and e2e
   suites, and two deterministic screenshot runs compared with `diff`;
 - `release-image`: clones `eugenesan/linux-msm8974` branch
-  `qcom-msm8974-7.3.y-wipe`, builds `--clean --release` twice and requires
-  byte-identical image+manifest, checks manifest vs image SHA-256, uploads
-  `goldfish-nexus-release.img`, its `.manifest`, and `SHA256SUMS`,
-  and (on non-PR runs) creates GitHub build-provenance attestations with
-  `actions/attest-build-provenance@v4`.  Tag pushes (including numeric tags like `0.0.1-rc1`) also create a
-  GitHub Release.  Verify a downloaded artifact with
+  `qcom-msm8974-7.3.y-wipe`, verifies its HEAD matches the pinned commit in
+  `components/nexus5/kernel-commit`, builds `--clean --release` twice with
+  `CCACHE_DISABLE=1` and requires byte-identical image+manifest, checks
+  manifest vs image SHA-256, uploads `goldfish-nexus-release.img`, its
+  `.manifest`, and `SHA256SUMS`, and (on non-PR runs) creates GitHub
+  build-provenance attestations.  Actions are pinned by commit hash in the
+  workflow.  Tag pushes (including numeric tags like `0.0.1-rc1`) also create
+  a GitHub Release; target version detection accepts both `v*` and numeric
+  tags.  Verify a downloaded artifact with
   `gh attestation verify goldfish-nexus-release.img --repo eugenesan/goldfish-nexus`
   (and likewise for the manifest/SHA256SUMS) plus `sha256sum -c SHA256SUMS`.
   The workflow needs the current outer, goldfish fork, and kernel branch
-  commits pushed so it can fetch them.
+  commits pushed so it can fetch them.  The manifest records exact
+  gcc/ld/make/python versions; the GitHub runner image and compiler package
+  are not digest-pinned yet, so local reproduction must match the manifest
+  toolchain and disable ccache (`CCACHE_DISABLE=1`).  `v0.6.0-rc0` is not for
+  use; publish a new release after hardware validation.
 
 ## Nexus 5 target (Linux 7.3 only)
 
 The kernel comes from the [`eugenesan/linux-msm8974` branch
 `qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe) (clone next to this checkout as
-`../linux` or set `KERNEL_TREE`), driven through `scripts/build-kernel.sh`
-(`components/nexus5/kernel-configs/7.3.config`, `all.banlist` enforced).
-The signer is a static ARM CMake build (`components/goldfish/`).
+`../linux` or set `KERNEL_TREE`) and must match the commit pinned in
+`components/nexus5/kernel-commit` (`env.sh`/`build-kernel.sh` enforce both
+the branch tip and the pin; update the pin file after reviewing a kernel
+change).  It is driven through `scripts/build-kernel.sh`
+(`components/nexus5/kernel-configs/7.3.config`, `all.banlist` enforced;
+release requires `CONFIG_UNIX` and `CONFIG_MEMFD_CREATE` for the camera
+process).  The signer is a static ARM CMake build (`components/goldfish/`).
 
 ```sh
 bash scripts/build-image.sh --dev       # goldfish-nexus-dev.img
@@ -66,7 +77,9 @@ A manifest is written only by `--clean` builds and records full
 outer/goldfish/kernel commit IDs, kernel config variant, `SOURCE_DATE_EPOCH`
 and toolchain identity/versions (gcc/ld/make/python); non-clean builds skip
 the manifest.  Deterministic kernel timestamp/user/host, initramfs mtimes
-(`gen_init_cpio -t`) and `gzip -9n` are used for reproducibility.  Compare
+(`gen_init_cpio -t`) and `gzip -9n` are used for reproducibility.  For a
+reproducible release check use `CCACHE_DISABLE=1 bash scripts/build-image.sh
+--clean --release` in an environment matching the manifest toolchain.  Compare
 a flashed image against its published manifest (full SHA-256; see
 `security.md`).  Release boot cmdline is quiet (`loglevel=3`, no
 earlycon) and the release kernel disables DEVMEM/DEVPORT/DEBUG_FS with

@@ -16,7 +16,8 @@ in `camera.md`; historical reports in `archive/`.
   LTS through end of 2028) from
   [`eugenesan/linux-msm8974` branch `qcom-msm8974-7.3.y-wipe`](https://github.com/eugenesan/linux-msm8974/tree/qcom-msm8974-7.3.y-wipe)
   (cloned next to this checkout as `../linux` or `KERNEL_TREE`); `env.sh`
-  verifies the tree is at that branch tip and clean.  Dev images are
+  verifies the tree is at that branch tip, matches the commit pinned in
+  `components/nexus5/kernel-commit`, and is clean.  Dev images are
   `fastboot boot`ed only (never flash `boot`); release images are
   delivered to `recovery`.  Normal delivery starts the signer only
   from a complete power-off with USB disconnected.
@@ -25,8 +26,9 @@ in `camera.md`; historical reports in `archive/`.
   (brightness/screensaver/session settings are RAM-only), no local
   RNG on the signer (entropy is user rolls/coins/draw, or the
   SeedKeeper card's generator for card-new), native-segwit scope,
-  strict PSBT review rules.  No network code at all: NFC is the only
-  wireless interface, and no Python/MicroPython runs on the target.
+  strict PSBT review rules.  No network protocols or interfaces: NFC is the
+  only wireless interface, a local `AF_UNIX` socket pair is kept only for
+  the camera process, and no Python/MicroPython runs on the target.
 - **Bare init:** the binary itself mounts proc/sysfs/devtmpfs (plus
   configfs/debugfs in dev), forks the firmware servant and serial
   shells before any threads exist, then forks the app under the
@@ -77,7 +79,7 @@ in `camera.md`; historical reports in `archive/`.
   `GOLDFISH_NEXUS_TMP/artifacts/{build,deps,tests}`; SHA-256-pinned
   downloads in the checkout's `artifacts/downloads/`.  Host baseline
   (see `status.md`): 183 Unity unit tests plus SeedKeeper/nexus5 host
-  suites, 133 e2e tests, 228 screenshot frames.
+  suites, 136 e2e tests, 228 screenshot frames.
 
 ## Upstream snapshot
 

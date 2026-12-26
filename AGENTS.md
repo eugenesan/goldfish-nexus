@@ -53,7 +53,7 @@ Hard rules:
   three generated roots and preserves sibling artifacts.
 * Sim-first: use `scripts/build-sim.sh`, `scripts/run-sim.sh`,
   `scripts/run-tests.sh`, `scripts/run-e2e.sh`.  Current baseline is
-  183 Unity unit tests plus SeedKeeper/nexus5 host suites, 133 e2e tests
+  183 Unity unit tests plus SeedKeeper/nexus5 host suites, 136 e2e tests
   and 228 deterministic screenshot frames.
 * Audit decisions (see `docs/security.md`): hardware/physical attacks and
   upstream build authenticity are out of scope; GitHub CI is the intended

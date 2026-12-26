@@ -56,7 +56,8 @@ Captured from the Nexus 5 dev image (release images share the same UI).
   (settings reset on every boot). Powering off wipes memory before
   the device resets. Nothing the signer holds is saved anywhere.
 - No network connectivity: Wi-Fi, Bluetooth and cellular drivers and
-  network protocol families (IPv4/IPv6/packet/unix sockets) are not built;
+  network protocol families (IPv4/IPv6/packet) are not built (local unix
+  sockets stay: the camera process uses them);
   NFC is the only wireless interface, used solely for the SeedKeeper card.
   (A minimal kernel NET core remains only because the BCM2079x Kconfig
   entry lives under `net/nfc/Kconfig`; release also drops USB, HID and
@@ -93,10 +94,14 @@ transfer and kernel logs.
 
 ### Install a CI-built release image (phone)
 
-CI publishes a signed release on every version tag (GitHub **Releases**;
-tag names may be `v*` or numeric, e.g. `0.0.1-rc1`).  Download
-`goldfish-nexus-release.img`, its `.manifest` and `SHA256SUMS`, then verify
-them before flashing:
+> **Do not use `v0.6.0-rc0` with real cards or funds.** It predates the
+> follow-up security fixes (card acceptance and release camera sockets) and
+> used the old `-bare-` artifact names. Use a newer tagged release.
+
+CI publishes a release with GitHub build provenance on every version tag
+(GitHub **Releases**; tag names may be `v*` or numeric, e.g.
+`0.0.1-rc1`).  Download `goldfish-nexus-release.img`, its `.manifest` and
+`SHA256SUMS`, then verify them before flashing:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -126,7 +131,7 @@ bash scripts/build-sim.sh           # build simulator -> /tmp/goldfish-nexus/art
 bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (228 PPMs)
 bash scripts/run-tests.sh           # 183 Unity tests + SeedKeeper/nexus5 host suites
 PYTHON=$(bash scripts/setup-e2e.sh) \
-  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 133 e2e tests against the project sim
+  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 136 e2e tests against the project sim
 
 # Nexus 5 dev image (built from the kernel branch linked above)
 bash scripts/build-image.sh --dev
@@ -140,12 +145,16 @@ fastboot boot artifacts/goldfish-nexus-dev.img
 `ubuntu-26.04` runners it:
 - runs the simulator build, host unit suite, e2e suite and two deterministic
   screenshot runs (compared with `diff`);
-- checks out the exact kernel branch and goldfish submodule, builds the
-  release image clean twice and requires byte-identical image + manifest;
+- checks out the kernel branch at the commit pinned in
+  `components/nexus5/kernel-commit` plus the goldfish submodule, and builds
+  the release image clean twice with ccache disabled, requiring byte-identical
+  image + manifest;
 - cross-checks manifest and image SHA-256, uploads `goldfish-nexus-release.img`,
   its manifest and `SHA256SUMS`, and creates GitHub build-provenance
-  attestations (`actions/attest-build-provenance@v4`);
-- on a version tag, publishes a GitHub Release.
+  attestations with actions pinned by commit hash;
+- on a version tag, publishes a GitHub Release.  The manifest records exact
+  gcc/ld/make/python versions for matching local builds; the release job is
+  intended to run with `CCACHE_DISABLE=1`.
 
 `bash scripts/run-sim.sh` opens the interactive 240×320 X11 window
 (set `DISPLAY`). Builds use the pinned PlatformIO venv from
@@ -168,9 +177,10 @@ c. Flash the verified release image to `recovery` and/or `boot` (default:
    `recovery`; flashing the release image to both `boot` and `recovery` is
    the recommended mitigation when choosing to remove co-installed Android).
    Never flash a dev image.
-d. `fastboot boot` the same firmware image (or a manifest-matched dev image
-   built from the same commit) from a trusted host for the measurement; a
-   running installed image can only be tamper-evidence.
+d. `fastboot boot` the verified release image from the trusted host for the
+   measurement (hold Volume Up during the startup gate); a running installed
+   image can only be tamper-evidence.  CI does not publish a dev image, so do
+   not substitute one here.
 e. Open Menu → About (Analyze Device): confirm `Recovery (logical)` matches
    the manifest's logical SHA-256 (and `Boot (logical)` too when installed
    to `boot`), and record the full `Device fingerprint` SHA-256.  The 4
@@ -180,8 +190,12 @@ f. Store the phone and card in tamper-evident/separate custody.  If device
    alternation is suspected, repeat from (a) to (e) with fresh factory and
    verified firmware.
 g. During normal use, comparing the displayed `Device fingerprint` (About or
-   Power off page) with the recorded baseline is sufficient; compare the
-   full SHA-256 if in doubt.
+   Power off page) with the recorded baseline is tamper-evidence only,
+   assuming access to the device was restricted to you.  A changed
+   fingerprint means stop.  A matching fingerprint is not proof against
+   replaced firmware: if access was not restricted or tampering is suspected,
+   assume tampering and repeat the guidelines from (a); to verify the phone,
+   RAM-boot the verified release image from a trusted computer.
 
 ### Day-to-day safety
 - Start the signer only from a complete power-off with USB disconnected:
@@ -192,15 +206,24 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   and disconnect USB first.  The screensaver (default 60 s) blanks the
   screen but is not a lock; there is no device PIN and the seed stays in
   RAM until power-off/session timeout.
-- If the expected wipe power-off did not happen (missing completion blink,
-  unexpected reboot or panic), treat RAM as potentially unwiped: boot the
-  signer again and power off normally, or force the bootloader with
-  Power + Volume-Down and choose **Power off** there; do not boot Android
-  with potentially unwiped RAM.
+- A wipe power-off performs a short second (wipe) boot and signals completion
+  with the notification-light blink burst (four blinks) before powering off.
+  If that second boot with the completion blink does not happen (or an
+  unexpected reboot/panic occurs), assume the wipe failed: perform another
+  firmware boot and power off normally (another power-off cycle triggers the
+  wipe), or force the bootloader with Volume-Down + Power and choose
+  **Power off** there — do this without a charger attached.  Do not boot
+  Android or leave the phone running with potentially unwiped RAM.  Flashing
+  the release image to both `boot` and `recovery` is recommended so Android
+  cannot start in this situation.
 - Treat SeedKeeper cards as trusted external devices: use SeedKeeper →
   Identify and compare the words **and** full SHA-256 before entering the
-  PIN; prefer trusted cards and dice/coin/drawn seeds for highest assurance.
-  Cards are not paired/pinned — the card is trusted by the user.
+  PIN; on the card-check screen only **Send PIN** accepts the card, **Cancel**
+  forgets it, and Identify does not accept it.  Prefer trusted cards and
+  dice/coin/drawn seeds for highest assurance.  Cards are not paired/pinned
+  — the card is trusted by the user.  If card-new fails or is cancelled while
+  writing, check SeedKeeper secrets and delete any leftover `goldfish-temp`
+  temporary secret.
 - Unified sighash `0x21` is shown as `UNIFIED|ALL`; it is for XBT, not BTC,
   and is the user's choice — sign only when the warning matches your intent.
   Native segwit only (P2WPKH, `wsh(sortedmulti)`).

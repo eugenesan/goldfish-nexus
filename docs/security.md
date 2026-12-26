@@ -38,7 +38,7 @@ what remains accepted risk.
   Android on a plain power-on.  Root on that Android can write flash
   (including `recovery`), load the modem (radio partition firmware) and
   persist across signer uses.  A device trusted with real funds should be a
-  dedicated signer unit with Android neutralized/removed (see §5); a daily
+  dedicated signer unit with Android neutralized/removed (see §4); a daily
   Android phone with the Goldfish image in `recovery` is a convenience setup,
   not a hardened one.
 - **No hardware root of trust / TEE:** there is no secure element or
@@ -52,8 +52,11 @@ what remains accepted risk.
   a reboot are outside what software on the device can prevent.  Tamper
   evidence rests on external hash comparison and physical custody.
 - **Build host:** release artifacts are trusted only as far as the trusted
-  build/verification host.  Source archives are SHA-256 pinned; the build is
-  not reproducible (§4.7).
+  build/verification host.  Source archives are SHA-256 pinned and release
+  builds are reproducible under the toolchain recorded in the manifest (CI
+  builds twice cleanly with ccache disabled; see §3.8).  The runner image and
+  exact compiler package are not digest-pinned yet, so local reproduction
+  requires matching the manifest's toolchain versions.
 
 ## 2. What is in place
 
@@ -72,7 +75,7 @@ what remains accepted risk.
   excluded by the kernel config banlist; the kernel modem loader
   (`MSM_PIL_MSS_QDSP6V5`) and mainline Q6V5/QSEECOM/WCNSS/APR symbols are
   banned; NFC (BCM2079x) is the only wireless interface.  Release kernel
-  disables network protocol families (IPv4/IPv6, packet, unix sockets),
+  disables network protocol families (IPv4/IPv6, packet; local unix sockets stay for the camera process),
   USB host/gadget/HID, serial SysRq, BPF, kprobes, user namespaces,
   io_uring, PCI, ATA/SATA/NBD and Android Binder; a minimal `CONFIG_NET`
   core remains only because the NFC driver's Kconfig entry lives under
@@ -104,9 +107,11 @@ what remains accepted risk.
   recovered and proven live by an encrypted EXPORT_AUTHENTIKEY (0xAD)
   round-trip through the fresh ECDH session (a replayed handshake reply
   cannot answer it); the first login in a boot shows the card's words/ID/
-  full SHA-256 and requires confirmation before the PIN is sent, and that
-  identified fingerprint is required at login.  Reconnects after a link loss
-  require the same card fingerprint (no PIN/seed/delete to a swapped card);
+  full SHA-256 on a "Check card" screen.  Only **Send PIN** accepts that
+  fingerprint; **Cancel** forgets it, and standalone Identify does not count
+  as acceptance.  The accepted fingerprint is required at login; a different
+  card is refused once and shown for checking again.  Reconnects after a link
+  loss require the same card fingerprint (no PIN/seed/delete to a swapped card);
   Cancel calls `kern_nfc_cancel`, sets the transport cancel hook, checks
   cancellation before PIN/write/delete, and card results are applied on the
   UI thread only if still current (wallet load/new seed moved out of the
@@ -142,7 +147,11 @@ what remains accepted risk.
   "Device fingerprint (also shown on Power off page) represent the
   aggregate state of the device. Please see documentation for details."
   Validation of the trusted copy requires freshly flashed or
-  `fastboot boot`ed firmware (see the baseline method in §4).
+  `fastboot boot`ed release firmware (see the baseline method in §4).  GPT
+  validation rejects high-byte/non-ASCII partition names and duplicate names
+  matched the way the Qualcomm bootloader compares them (up to the
+  terminator), protecting both `boot` and `recovery` name resolution against
+  the partition-name alias described in §5.2 F3.
 - **Kernel/build hardening:** kernel modules and Android RAM console are
   off; release kernel disables `CONFIG_DEVMEM`, `CONFIG_DEVPORT`,
   `CONFIG_DEBUG_FS`, `KALLSYMS_ALL`, USB/HID/gadget, serial SysRq, BPF,
@@ -159,17 +168,22 @@ what remains accepted risk.
 - **Dev vs release:** dev images are deliberately insecure (autostart
   without the Vol+ gate, serial shell + busybox + ACM shell/transfer/log
   endpoints, selftests, UI command FIFO, session timeout off, no power-off
-  wipe-intercept kernel).  Use dev images only for development and for the
-  trusted RAM-boot verification run, never with real funds.
+  wipe-intercept kernel).  Use dev images only for development/diagnostics,
+  never with real funds; the trusted RAM-boot verification uses the verified
+  release image.
 
 ## 3. Limitations and accepted residual risks
 
 1. **No firmware authentication on the device (unlocked bootloader).**  A
    swapped `recovery` image can display any fingerprint, words or behavior.
-   Runtime Analyze/fingerprint values are diagnostic only; the trusted check
-   is a RAM-booted dev image from a trusted computer, plus external hash
-   comparison (§5).  Fastboot RAM dumping/flashing, EDL, chip-off and physical
-   resets bypass all on-device measures.
+   Runtime Analyze/fingerprint matching is tamper-evidence only, assuming
+   physical access was restricted: a changed fingerprint means stop, while a
+   matching one is not proof against replaced firmware.  The trusted check is
+   RAM-booting the verified release image from a trusted computer, plus
+   external hash comparison (§4).  If access was not restricted or tampering
+   is suspected, assume tampering and repeat the baseline procedure.  Fastboot
+   RAM dumping/flashing, EDL, chip-off and physical resets bypass all
+   on-device measures.
 2. **Physical attacker / RAM persistence.**  Reserve-memory carves (camera
    ION/CMA allocations, display reserved regions) are not covered by the
    kernel free-RAM wipe; the framebuffer is scrubbed by the app before
@@ -181,12 +195,18 @@ what remains accepted risk.
    `fastboot boot` a dumper skips the wipe entirely.  Powering off with USB
    attached can enter the bootloader's charger boot path (Android kernel);
    the power-off page warns; disconnect USB before powering off.  **Crash /
-   unexpected-behavior mitigation:** if the expected power-off wipe flow did
-   not happen (no completion blink / unexpected reboot or panic), treat RAM
-   as potentially unwiped: boot the signer image again and power off normally
-   (so the wipe boot runs), or enter the bootloader manually with Power +
-   Volume-Down and choose **Power off** there.  Do not boot Android or leave
-   the unit running with the old RAM contents.
+   unexpected-behavior mitigation:** a normal wipe power-off performs a
+   short second (wipe) boot and signals completion with the notification-light
+   blink burst (four blinks) before powering off.  If that second boot with
+   the completion blink does not occur (or there is an unexpected reboot or
+   panic), assume the wipe failed and treat RAM as potentially unwiped:
+   perform another firmware boot and power off normally (another power-off
+   cycle triggers the wipe), or force the bootloader with Volume-Down + Power
+   and choose **Power off** there, without a charger attached.  Do not boot
+   Android or leave the unit running with the old RAM contents.  Flashing the
+   release image to both `boot` and `recovery` is recommended so Android
+   cannot start in this failure path; the kernel crash-restart path still
+   needs the hardware verification listed in §6.
 3. **Co-installed Android is the user's choice.**  Root malware on the
    Android `boot` partition can rewrite `recovery`, read flash, and load the
    modem.  This is accepted only for low-value/convenience use; do not rely
@@ -211,12 +231,15 @@ what remains accepted risk.
    There is no pairing enforcement; a malicious/swapped card that passes the
    live handshake and whose ID the user accepts can supply a known seed in the
    card-new flow (card-generated entropy is not mixed with device entropy —
-   project invariant).  First login per boot shows words/ID/full SHA-256 and
-   requires confirmation; reconnects require the same card fingerprint, and
-   Identify shows full SHA-256 (4 words are convenience only).  The current
-   treatment is the accepted product decision; use trusted cards, compare
-   full SHA-256, prefer dice/coin seeds for highest assurance, and store cards
-   tamper-evidently.
+   project invariant).  First login per boot shows words/ID/full SHA-256 on
+   the Check card screen; only Send PIN accepts it, Cancel forgets it, and
+   Identify does not accept it.  Reconnects require the same card fingerprint,
+   and Identify shows full SHA-256 (4 words are convenience only).  If
+   card-new fails or is cancelled after card writes, a temporary
+   `goldfish-temp` secret can remain on the card; check card secrets and
+   delete it.  The current treatment is the accepted product decision; use
+   trusted cards, compare full SHA-256, prefer dice/coin seeds for highest
+   assurance, and store cards tamper-evidently.
 6. **SeedKeeper card PIN and retry limits** are enforced by the card; a
    backed-up/cloned card is outside the device's control.  The card's PIN is
    a card credential, not a device login.
@@ -240,11 +263,12 @@ what remains accepted risk.
    they are unsigned and come from the same channel as the image, so trust
    still depends on a trusted source/independent channel.  Manifest
    generation/signing and supply authenticity are handled by the GitHub CI
-   workflow (`.github/workflows/ci.yml`): host tests/e2e/screenshots, two
-   clean release builds checked for identical image+manifest bytes, a
-   manifest/image SHA-256 cross-check, artifact upload, and GitHub build
-   provenance attestations; upstream build authenticity is not a project
-   concern.  Verify an artifact with
+   workflow (`.github/workflows/ci.yml`): host tests/e2e/screenshots, a kernel
+   commit pinned in `components/nexus5/kernel-commit`, two clean release
+   builds with ccache disabled checked for identical image+manifest bytes, a
+   manifest/image SHA-256 cross-check, action pins by commit hash, artifact
+   upload, and GitHub build provenance attestations; upstream build
+   authenticity is not a project concern.  Verify an artifact with
    `gh attestation verify <file> --repo eugenesan/goldfish-nexus` and
    `sha256sum -c SHA256SUMS`.  Compare full SHA-256 values (4 words are
    convenience only).  No on-device update or anti-rollback; flashing is
@@ -299,11 +323,10 @@ b. Download and verify the latest goldfish-nexus release image + manifest:
 c. Flash the verified goldfish-nexus release image to `recovery` and/or
    `boot` (`fastboot flash recovery ...`; optional Android-coexistence
    mitigation: flash both `recovery` and `boot`).  Never flash a dev image.
-d. `fastboot boot` the same firmware image from the trusted host (or a
-   manifest-matched dev image built from the same commit) for the
+d. `fastboot boot` the verified release image from the trusted host for the
    measurement step, so the measured result comes from a trusted copy rather
-   than the installed one.  If booting the release image, hold Vol+ during
-   the gate window.
+   than the installed one; hold Vol+ during the gate window.  CI does not
+   publish a dev image, so do not substitute one here.
 e. Open Menu → About (Analyze Device).  Validate that `Recovery (logical)`
    matches the manifest's logical SHA-256 (and `Boot (logical)` too when the
    image was installed to `boot`), and record the full `Device fingerprint`
@@ -312,9 +335,12 @@ e. Open Menu → About (Analyze Device).  Validate that `Recovery (logical)`
 f. Store the device (and card) in a tamper-evident bag / separate custody.
    If device alternation is suspected, repeat from (a) to (e).
 g. During normal use, comparing the displayed `Device fingerprint` (About or
-   Power off page) against the recorded baseline should be sufficient; use
-   the full SHA-256 if in doubt.  A match on a running installed image is
-   tamper-evidence only — the trusted check is (d).
+   Power off page) against the recorded baseline is tamper-evidence only,
+   assuming access to the device was restricted to you.  A changed
+   fingerprint means stop.  A matching fingerprint is not proof against
+   replaced firmware: if access was not restricted or tampering is suspected,
+   assume tampering and repeat the guidelines from (a); to verify the phone,
+   RAM-boot the verified release image from a trusted computer (d).
 
 ### Day-to-day use
 - Start the signer only from a **complete power-off with USB disconnected**
@@ -327,21 +353,30 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   300 s) and short; remember settings are RAM-only and reset each boot.
   The power menu warning about USB power is real: with a cable attached the
   wipe power-off can take the charger-boot path instead.  If the expected
-  wipe power-off did not happen (missing completion blink, unexpected
-  reboot/panic), boot the signer again and power off normally, or force the
-  bootloader with Power + Volume-Down and choose **Power off** there; do not
-  boot Android with potentially unwiped RAM.  A missed Vol+ gate powers off
-  through the normal wipe path (boot-loop safe when the signer is installed
-  to both `boot` and `recovery`).
+  wipe power-off: a normal wipe power-off performs a short second (wipe) boot
+  and signals completion with the notification-light blink burst (four
+  blinks) before powering off.  If that second boot with the completion blink
+  does not happen (or an unexpected reboot/panic occurs), assume the wipe
+  failed and treat RAM as potentially unwiped: perform another firmware boot
+  and power off normally (another power-off cycle triggers the wipe), or
+  force the bootloader with Volume-Down + Power and choose **Power off** there
+  — do this without a charger attached.  Do not boot Android or leave the
+  phone running with potentially unwiped RAM.  Flashing the release image to
+  both `boot` and `recovery` is recommended so Android cannot start.  A
+  missed Vol+ gate powers off through the normal wipe path (boot-loop safe
+  when the signer is installed to both `boot` and `recovery`).
 - Seed generation: prefer physical dice rolls or coin flips (or drawn
   words) over card-generated seeds.  Verify the written backup before
   loading the seed; memorize/check words in private (camera and display are
   visible; QR backups can be photographed).
 - SeedKeeper: treat the card as trusted.  Before entering the card PIN, use
   SeedKeeper → Identify and compare the words **and** the full SHA-256 (and
-  the short ID); a NEW CARD marker means first contact this session.  Use a
-  strong 4–16 character PIN; keep the card physically safe; do not use
-  untrusted or unknown cards for real seeds.
+  the short ID); a NEW CARD marker means first contact this session.  On the
+  Check card screen only **Send PIN** accepts the card, **Cancel** forgets it,
+  and Identify does not accept it.  Use a strong 4–16 character PIN; keep the
+  card physically safe; do not use untrusted or unknown cards for real seeds.
+  If card-new fails or is cancelled after card writes, check SeedKeeper
+  secrets and delete any leftover `goldfish-temp` temporary secret.
 - Transactions: review every recipient, amount, fee and change on the signer
   screen; compare with the wallet app.  Use `UNIFIED|ALL` only if your
   wallet requires or understands 0x21 and you accept the experimental
@@ -350,12 +385,13 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   screen shows seed words, SeedQR and PSBT data.
 
 ### Development and test devices
-- Dev images are for development and the RAM-booted verification step only.
-  Never load a real seed or card on a dev image; they expose serial shells,
-  selftests and transfer endpoints and do not carry the release wipe kernel,
-  default-on session timeout, or release kernel hardening.  Use the
-  `--release` variant for any delivered signer; verify its binary/manifest
-  (no shell/busybox/selftest strings, release cmdline, release config).
+- Dev images are for development and diagnostics only.  Never load a real
+  seed or card on a dev image; they expose serial shells, selftests and
+  transfer endpoints and do not carry the release wipe kernel, default-on
+  session timeout, or release kernel hardening.  Use the `--release` variant
+  for any delivered signer and for trusted RAM-boot verification; verify its
+  binary/manifest (no shell/busybox/selftest strings, release cmdline, release
+  config).
 
 ## 5. Kern-audit findings: disposition for goldfish-nexus
 
@@ -363,17 +399,17 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
 |---|---|
 | Hardcoded PIN/anti-phishing HMAC key | N/A — goldfish has no device PIN or persistent state; card PIN is verified by the card over the secure channel. |
 | Trusting Android `/data` | Fixed by design — no `/data` mount or read in release; camd dev-file loads compile out; `/tmp` ramfs only. |
-| No chain of trust; Android can rewrite recovery; plain boot root/TWRP | Accepted hardware limit documented above; recommendations: dedicated unit, neutralize Android (optional mitigation: flash release to both `boot` and `recovery`), external hash check via RAM-booted dev image. Release has no TWRP UI; phone image is bare. |
+| No chain of trust; Android can rewrite recovery; plain boot root/TWRP | Accepted hardware limit documented above; recommendations: dedicated unit, neutralize Android (optional mitigation: flash release to both `boot` and `recovery`), external hash check via RAM-booted verified release image. Release has no TWRP UI; phone image is bare. |
 | SeedKeeper never authenticated / plaintext downgrade / card-only seed | Auth/secure-channel/plaintext/export-signature fixes carried in the C stack and `seedkeeper_card`; identification shows words + 16-hex ID + full SHA-256. Card trust and card-only entropy remain accepted per project invariant; documented. |
 | RAM wipe easy to sidestep | Marker armed at every start; power-off intercept + warm reboot into wipe boot; modules/RAM console off; supervisor exit + `INIT_ON_FREE`; PON shutdown programming; dev/prod kernels split. Crash/hard-reset/charger/dumper residuals documented. |
 | Seed randomness unchecked | Goldfish does not generate seed entropy locally (dice/coins/draw/card); no local RNG. Card entropy trust documented. |
 | Unified sighash taproot/script-hash gaps | Not applicable to this port's signing path: segwit-v0 ECDSA only; script code derived from descriptor claim; 166-vector gate; XBT/BTC is the user's choice with explicit notification; replay caveat documented. |
 | Hygiene: memory scrubbing, NFC listen mode, logs, unpinned inputs | SeedKeeper scrubs PIN/secrets; NFC discovery is poll-only; release has no shell/ACM/selftest; pinned archives; remaining logs are non-secret trace values and UART console is quieted in release. |
-| 1a runtime check presented as verification | About/Analyze shows only Device and Recovery fingerprints, full SHA-256; wording says reference only and validation is via RAM-booted dev image; `device_verify.h` comment corrected. |
-| 1b words too short | 4 words are convenience only; full SHA-256 shown for Device/Recovery and card identify; docs require comparing full SHA-256, not words. |
+| 1a runtime check presented as verification | About/Analyze shows Device fingerprint, Recovery (logical) and Boot (logical) full SHA-256; wording says aggregate state/see docs and validation is via a RAM-booted verified release image; `device_verify.h` comment corrected. |
+| 1b words too short | 4 words are convenience only; full SHA-256 shown for Device/Recovery/Boot and card identify; docs require comparing full SHA-256, not words. |
 | 1c fingerprint drift | Not applicable — no persistent `/data` seed file; fingerprint covers stored flash state only. |
 | 1d fingerprint depends on measuring image | Fixed — fingerprint covers stored state only (GPT, bootloader chain, boot/recovery logical, lock). |
-| 1e bootloader-chain/backup GPT coverage | Implemented and strict: GPT CRC32 + primary/backup equality + unique names; chain aggregate; domain v2; fails closed; Device/Recovery/Boot rows shown. |
+| 1e bootloader-chain/backup GPT coverage | Implemented and strict: GPT CRC32 + primary/backup equality + unique names with bootloader-compatible UTF-16/high-byte and terminator duplicate checks; chain aggregate; domain v2; fails closed; Device/Recovery/Boot rows shown. |
 | 2.1 NFC discovery params garbled | Fixed in `nfc_nci.c`: poll-only corrected parameter array. |
 | 2.2 Unified tapscript leaf-version | N/A — taproot/tapscript not in the signing path. |
 | 2.3 HMAC key file regeneration | N/A — no file-backed key. |
@@ -393,9 +429,10 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   longer mutates wallet/pending state (UI thread applies result if
   current); old worker joined before new work without wiping the typed PIN.
 - **G4/G9 (High/Medium, device check):** GPT CRC32 both headers/entries,
-  primary/backup match, unique names, in-range entries; fail-closed
-  incomplete measurements; About shows only Device + Recovery full SHA-256;
-  compare full SHA-256 only.
+  primary/backup match, unique names (including bootloader-equivalent
+  high-byte/terminator duplicate checks), in-range entries; fail-closed
+  incomplete measurements; About shows Device fingerprint, Recovery
+  (logical) and Boot (logical) full SHA-256; compare full SHA-256 only.
 - **G5/G7/G8/G16 (wipe/crash):** build requires QCOM_RAM_WIPE(_ON_POWEROFF)
   + INIT_ON_* + wipe source; `wipe_arm` failure visible as a permanent Home
   warning; `PANIC_ON_OOPS`, panic notifier marks RAM + warm restarts
@@ -447,11 +484,69 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   boot, Vol+ gate timeout, wipe boot on power-off and panic with stale
   `boot-recovery` / `bootonce-bootloader` in `misc`).  GitHub CI workflow is
   added for manifest/image supply + provenance attestations.  Audit code
-  findings G1–G16 are
-  closed; accepted decisions: XBT/BTC notification sufficient, SeedKeeper
-  treatment sufficient, Android co-existence user choice (mitigation: flash
-  release to both `boot` and `recovery`), crash/unexpected-power-off
-  mitigation is a follow-up boot+power-off or forced-bootloader power-off.
+  findings G1–G16 are closed (see §5.2 for the follow-up review);
+  accepted decisions: XBT/BTC notification sufficient, SeedKeeper treatment
+  sufficient, Android co-existence user choice (mitigation: flash release to
+  both `boot` and `recovery`), crash/unexpected-power-off mitigation is a
+  follow-up firmware boot+power-off (another power-off cycle triggers the
+  wipe) or forced-bootloader power-off without a charger.
+
+## 5.2 2026-12-25 follow-up review disposition
+
+Follow-up review archived at `archive/security-review-followup-2026-12-25.md`
+(reviewed outer `a809eef` / goldfish `6ab7dd7` / kernel `e769008`; it also
+inspected the published `v0.6.0-rc0` image).  **`v0.6.0-rc0` is not for use
+with real cards or funds**; use a later release built from this tree.
+
+- **F1 (High, SeedKeeper card acceptance) — fixed.** Applied the proposed
+  patch: only **Send PIN** accepts a card; **Cancel** forgets it; standalone
+  Identify does not count as acceptance; a different card is refused and shown
+  for checking again.  Added three e2e regressions (136 total).
+- **F2 (High, release camera sockets) — fixed.** Release kernel keeps local
+  `AF_UNIX` (`CONFIG_UNIX=y`, `CONFIG_UNIX_DIAG` off) for the camera process's
+  `/tmp/goldfish/*.sock` channel; no network interface is enabled.  The kernel
+  build requires `CONFIG_UNIX` and `CONFIG_MEMFD_CREATE`.  Device testing of
+  the camera on a release image remains open.
+- **F3 (High, GPT partition-name alias) — fixed.**  Bootloader disassembly
+  of the stock `hammerhead-hhz20h` `aboot` confirmed the LK low-byte-only
+  UTF-16 partition-name decode and `strncmp` comparison, and that `boot` and
+  `recovery` resolve through the same routine.  Applied patch 0002: GPT
+  validation now rejects any active partition name with a high byte set and
+  rejects duplicate names up to the terminator as the bootloader compares
+  them, before either `boot` or `recovery` is resolved; two host tests cover
+  the alias and terminator cases.  This makes GPT tampering evident (the
+  measurement refuses and the fingerprint cannot validate); it does not stop
+  the unlocked bootloader from booting a rogue image.  Starting from the
+  stock factory image remains the primary baseline mitigation.  G4 remains
+  closed.
+- **F4 (Medium, crash wipe) — accepted with documented mitigation.**  A
+  wipe power-off is expected to perform a short second (wipe) boot with a
+  notification-light blink burst (four blinks) before powering off.  If that
+  second boot/completion signal does not happen, assume wipe failure and
+  perform another firmware boot and power-off (another power-off cycle
+  triggers the wipe), or force the bootloader with Volume-Down + Power and
+  choose **Power off** there, without a charger.  Flash the release image to
+  both `boot` and `recovery` so Android cannot start.  Forced crash/panic
+  wipe testing on hardware remains open.
+- **F5 (Medium, release process) — addressed except runner/toolchain
+  pinning.**  Kernel commit is pinned in `components/nexus5/kernel-commit`
+  and checked by the environment/build/CI; release CI sets `CCACHE_DISABLE=1`
+  and keeps a separate download cache; actions are pinned by commit hash;
+  version detection accepts both `v*` and numeric tags; the manifest records
+  exact toolchain versions.  A digest-pinned toolchain container remains a
+  documented open item.
+- **F6 (Medium, documentation) — fixed.**  Safe-use wording now says a changed
+  fingerprint means stop, a matching one is not proof, and normal-use
+  comparison assumes restricted access; otherwise assume tampering and follow
+  the baseline again.  Step (d) uses only the verified release image; About
+  lists Device/Recovery/Boot; section references, reproducibility statement,
+  release filenames and the `v0.6.0-rc0` warning are corrected.
+- **F7 (Low) — fixed.**  Cancel is cleared only before the worker starts, not
+  inside card worker entry points; card-new cleanup failures tell the user
+  that a temporary `goldfish-temp` secret may remain so it can be deleted.
+- **First-review status:** G1 was re-closed by the F1 fix and G4 is
+  re-closed by the F3 hardening; all G1–G16 remain closed with the follow-up
+  mappings above.
 
 ## 6. Open items / audit notes
 
@@ -460,14 +555,21 @@ Full review archived at `archive/security-review-2026-12-25.md` (reviewed
   drivers/camera stack.  Hardware/physical attacks and upstream build
   authenticity are out of scope.
 - Reproducible release builds are verified locally on two clean builds
-  (`823d5750…` after the Linux 7.3.11 + Goldfish v0.6.0 rebase); GitHub CI
-  (`.github/workflows/ci.yml`) rebuilds twice, checks byte-identical
-  image+manifest, uploads the release artifacts and attests them with
-  GitHub build provenance (`gh attestation verify`).  Local manifests are
-  unsigned files; supply trust comes from the CI attestation + hash check.
-- PlatformIO/toolchain dependency pinning is a build-process hardening to be
-  handled by CI/toolchain work (screenshots and host/e2e tests are
-  reproducible in repeated runs).
+  (`823d5750…` after the Linux 7.3.11 + Goldfish v0.6.0 rebase; refreshed
+  hash after follow-up fixes recorded in `status.md`); GitHub CI
+  (`.github/workflows/ci.yml`) rebuilds twice with ccache disabled against the
+  pinned kernel commit, checks byte-identical image+manifest, uploads the
+  release artifacts and attests them with GitHub build provenance
+  (`gh attestation verify`).  Local manifests are unsigned files; supply trust
+  comes from the CI attestation + hash check.  A digest-pinned toolchain
+  container and full PlatformIO dependency pinning remain open build-process
+  hardening items (screenshots and host/e2e tests are reproducible in repeated
+  runs).
+- Hardware verification still pending for the follow-up fixes: flash/boot a
+  new release image and test the camera scan with `CONFIG_UNIX=y`, power-off
+  wipe completion (second boot/four-blink signal), a forced crash/panic wipe,
+  and stale-BCB boot modes.  `v0.6.0-rc0` must not be used; publish a new
+  release after hardware checks.
 - XBT/BTC selection and SeedKeeper card trust are accepted project decisions
   (explicit warning; trusted card model); no further audit action.
 
