@@ -31,7 +31,7 @@ an existing PlatformIO.  Non-build callers can set
 
 ## GitHub Actions CI
 
-`.github/workflows/ci.yml` runs on pushes/PRs/manual dispatch:
+`.github/workflows/ci.yml` runs only on `v*` tag pushes and manual dispatch (not on every branch push or PR):
 - `host`: sparse `goldfish` checkout, simulator build, host unit and e2e
   suites, and two deterministic screenshot runs compared with `diff`;
 - `release-image`: clones `eugenesan/linux-msm8974` branch

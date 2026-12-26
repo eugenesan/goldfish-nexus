@@ -2,9 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ master ]
     tags: [ 'v*' ]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -136,19 +134,16 @@ jobs:
           echo "reproducible release image: $second"
 
       - name: Attest image provenance
-        if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/goldfish-nexus-bare-release.img
 
       - name: Attest manifest provenance
-        if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/goldfish-nexus-bare-release.img.manifest
 
       - name: Attest checksums provenance
-        if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/SHA256SUMS
