@@ -26,13 +26,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <mbedtls/sha256.h>
+#include "crypto_utils.h"
 
 #if SEEDKEEPER_SECURE_CHANNEL
 #include "seedkeeper_ecdh.h"
 #include "seedkeeper_random.h"
-#include <mbedtls/aes.h>
-#include <mbedtls/md.h>
 #include <wally_crypto.h>
 #if defined(ESP_PLATFORM)
 #include <esp_log.h>
@@ -82,8 +80,10 @@ void seedkeeper_set_expected_authentikey_fp(kern_seedkeeper_t *sk,
 int seedkeeper_authentikey_fingerprint(kern_seedkeeper_t *sk, uint8_t out[32]) {
   if (!sk || !out || !sk->authentikey_ready)
     return -1;
-  mbedtls_sha256(sk->authentikey, sizeof(sk->authentikey), out, 0);
-  return 0;
+  return crypto_sha256(sk->authentikey, sizeof(sk->authentikey), out) ==
+                 CRYPTO_OK
+             ? 0
+             : -1;
 }
 
 #if SEEDKEEPER_SECURE_CHANNEL
@@ -143,11 +143,7 @@ static int seedkeeper_exchange(kern_seedkeeper_t *sk, const uint8_t *apdu,
 
 /* Compiler-proof scrub for secret-bearing buffers: a plain
  * memset on a dead buffer can be optimized away. */
-static void sk_scrub(void *p, size_t n) {
-  volatile uint8_t *v = (volatile uint8_t *)p;
-  while (n--)
-    *v++ = 0;
-}
+static void sk_scrub(void *p, size_t n) { crypto_scrub(p, n); }
 
 /* Scrub the session secrets held in the card struct.  Called on
  * select (a new card/session must not inherit the old card's PIN
@@ -232,25 +228,13 @@ static int sk_random(uint8_t *out, size_t len) {
 
 static int sk_hmac_sha1(const uint8_t *key, size_t key_len, const uint8_t *data,
                         size_t data_len, uint8_t out[20]) {
-  const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA1);
-  if (!md)
-    return -1;
-  return mbedtls_md_hmac(md, key, key_len, data, data_len, out) == 0 ? 0 : -1;
+  return crypto_hmac_sha1(key, key_len, data, data_len, out);
 }
 
 static int sk_aes_cbc(const uint8_t key[16], uint8_t iv[16], const uint8_t *in,
                       size_t len, uint8_t *out, int decrypt) {
-  mbedtls_aes_context ctx;
-  int rc;
-  mbedtls_aes_init(&ctx);
-  rc = decrypt ? mbedtls_aes_setkey_dec(&ctx, key, 128)
-               : mbedtls_aes_setkey_enc(&ctx, key, 128);
-  if (rc == 0)
-    rc = mbedtls_aes_crypt_cbc(
-        &ctx, decrypt ? MBEDTLS_AES_DECRYPT : MBEDTLS_AES_ENCRYPT, len, iv, in,
-        out);
-  mbedtls_aes_free(&ctx);
-  return rc == 0 ? 0 : -1;
+  return decrypt ? crypto_aes_cbc_decrypt(key, iv, in, len, out)
+                 : crypto_aes_cbc_encrypt(key, iv, in, len, out);
 }
 
 /* Raw ECDH x coordinate, as the applet uses.  The helper lives in the
@@ -296,7 +280,8 @@ static int sk_recover_peer(kern_seedkeeper_t *sk, const uint8_t *resp,
     msg[0] = 0;
     msg[1] = 0x20;
     memcpy(msg + 2, x, 32);
-    mbedtls_sha256(msg, sizeof(msg), hash, 0);
+    if (crypto_sha256(msg, sizeof(msg), hash) != CRYPTO_OK)
+    return -1;
   }
   if (sig_len == 64)
     memcpy(compact, der, 64);
@@ -358,7 +343,8 @@ static int sk_recover_authentikey(kern_seedkeeper_t *sk, const uint8_t *resp,
       return -1;
     coordx = resp + tail + 2;
   }
-  mbedtls_sha256(resp, off2, hash, 0);
+  if (crypto_sha256(resp, off2, hash) != CRYPTO_OK)
+    return -1;
   if (sig2_len == 64)
     memcpy(compact, resp + off2 + 2, 64);
   else if (wally_ec_sig_from_der(resp + off2 + 2, sig2_len, compact,
@@ -471,7 +457,8 @@ static int sk_sc_init(kern_seedkeeper_t *sk) {
   if (sk_recover_authentikey(sk, resp, resp_len) == 0) {
     if (sk->expected_authfp_set) {
       uint8_t fp[32];
-      mbedtls_sha256(sk->authentikey, sizeof(sk->authentikey), fp, 0);
+      if (crypto_sha256(sk->authentikey, sizeof(sk->authentikey), fp) != CRYPTO_OK)
+    return -1;
       if (memcmp(fp, sk->expected_authfp, sizeof(fp)) != 0) {
         sk_trace("authfp mismatch", 0);
         sk->auth_failed = 1;
@@ -536,7 +523,7 @@ static int sk_sc_wrap(kern_seedkeeper_t *sk, const uint8_t *apdu,
   memcpy(padded, apdu, apdu_len);
   memset(padded + apdu_len, (int)(padded_len - apdu_len),
          padded_len - apdu_len);
-  /* mbedtls updates the IV buffer to the last ciphertext block; the card
+  /* CBC updates the IV buffer to the last ciphertext block; the card
    * must receive the original random+counter IV and the MAC covers it. */
   memcpy(iv_sent, iv, sizeof(iv_sent));
   if (sk_aes_cbc(sk->sc_session_key, iv, padded, padded_len, cipher, 0) != 0)
@@ -826,7 +813,8 @@ int seedkeeper_verify_authentikey_live(kern_seedkeeper_t *sk) {
         msg[0] = 0;
         msg[1] = 0x20;
         memcpy(msg + 2, x, 32);
-        mbedtls_sha256(msg, sizeof(msg), hash, 0);
+        if (crypto_sha256(msg, sizeof(msg), hash) != CRYPTO_OK)
+    return -1;
         int have_compact = 0;
         if (sig_len == 64) {
           memcpy(compact, der, 64);
@@ -933,7 +921,7 @@ static unsigned seedkeeper_padded_size(size_t secret_len) {
 
 static int seedkeeper_sha256(const uint8_t *data, size_t len,
                              uint8_t digest[32]) {
-  return mbedtls_sha256(data, len, digest, 0) == 0 ? 0 : -1;
+  return crypto_sha256(data, len, digest) == CRYPTO_OK ? 0 : -1;
 }
 
 /* Strict UTF-8 check, matching what Python's decode("utf-8") accepts for the
@@ -1303,8 +1291,10 @@ static int sk_verify_export_sig(kern_seedkeeper_t *sk,
     return -1;
   memcpy(full, header_raw, header_len);
   memcpy(full + header_len, secret, secret_len);
-  mbedtls_sha256(full, header_len + secret_len, hash, 0);
+  int sha_rc = crypto_sha256(full, header_len + secret_len, hash);
   sk_scrub(full, header_len + secret_len);
+  if (sha_rc != CRYPTO_OK)
+    return -1;
   if (der_len == 64)
     memcpy(compact, der, 64);
   else if (wally_ec_sig_from_der(der, der_len, compact, sizeof(compact)) !=

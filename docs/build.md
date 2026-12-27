@@ -15,7 +15,7 @@ root).
 ## Host (simulator-first)
 
 ```sh
-bash scripts/build-deps.sh        # pinned LVGL/libwally/mbedTLS/busybox
+bash scripts/build-deps.sh        # pinned LVGL/libwally sources (busybox for dev images)
 bash scripts/build-sim.sh         # -> $GOLDFISH_NEXUS_TMP/artifacts/build/pio/sim/program
 bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
 bash scripts/run-sim.sh --shots   # 228 deterministic PPM frames

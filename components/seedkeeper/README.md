@@ -31,7 +31,7 @@ Ported from `krux-nexus/krux/src/krux/seedkeeper.py`:
 * plaintext export `P1=0x01` is SeedSigner-compatible.
 
 `seedkeeper.c` also packs/unpacks the BIP39 Masterseed payload and describes
-status words.  Fingerprints use SHA-256 from the pinned mbedTLS.
+status words.  Fingerprints use the shared crypto_utils SHA-256.
 
 ```sh
 cd components/seedkeeper/test
@@ -41,8 +41,8 @@ make test
 
 The mock transport tests cover select/PIN/status/list/import/export/reset,
 the BIP39 payload, malformed responses and lost-command retry.  They build
-with the secure channel off, so they need only mbedTLS; the firmware build
-compiles the secure path (mbedTLS + `seedkeeper_ecdh.c`'s raw-ECDH helper).
+with the secure channel off, so they need only the shared crypto facade; the
+firmware build compiles the secure path (libwally AES/SHA-1 + `seedkeeper_ecdh.c`'s raw-ECDH helper).
 Session/blinding randomness uses `/dev/hwrng` on the signer target (fails
 closed if absent) and falls back to `/dev/urandom` only in host/sim builds;
 it is never used for seed entropy.

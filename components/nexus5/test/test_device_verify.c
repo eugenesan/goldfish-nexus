@@ -207,6 +207,29 @@ int main(int argc, char **argv) {
   CHECK(memcmp(g, r.global_sha, 32) == 0 &&
         memcmp(rec, r.recovery_logical_sha, 32) == 0,
         "valid GPT: light matches full measurement");
+  {
+    const struct { const char *name; const uint8_t *got; const char *want; } gold[] = {
+      {"gpt_sha", r.gpt_sha, "89da8bc60dd23f824760174793dbbfb7759f431e542d3767d9d3c9a849c14949"},
+      {"aboot_sha", r.aboot_sha, "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560"},
+      {"bootloader_chain_sha", r.bootloader_chain_sha, "2251e754fc5b56b079fc6a28b850740cb101f1ed0a94ebdad07ab5e4d49b4314"},
+      {"boot_logical_sha", r.boot_logical_sha, "575d4980f3317214b8d204cf2b53ae8a1d6ac8ca3ca2dbf6aef25dd8dc94d32f"},
+      {"recovery_logical_sha", r.recovery_logical_sha, "575d4980f3317214b8d204cf2b53ae8a1d6ac8ca3ca2dbf6aef25dd8dc94d32f"},
+      {"global_sha", r.global_sha, "ce02c0a8f9f1f6af6dadfc380341e35f7ab2d6ef27020970dbf1aca17075f8dc"},
+    };
+    static const char hx[] = "0123456789abcdef";
+    for (size_t i = 0; i < sizeof(gold)/sizeof(gold[0]); i++) {
+      char hex[65];
+      for (int j = 0; j < 32; j++) {
+        hex[2*j] = hx[gold[i].got[j] >> 4];
+        hex[2*j+1] = hx[gold[i].got[j] & 15];
+      }
+      hex[64] = 0;
+      if (strcmp(hex, gold[i].want) != 0) {
+        printf("FAIL golden %s: got %s want %s\n", gold[i].name, hex, gold[i].want);
+        failures++;
+      }
+    }
+  }
 
   /* Bad primary header CRC. */
   build_valid_image();

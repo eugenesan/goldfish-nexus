@@ -2,7 +2,7 @@
 
 **Scope:** the Nexus 5 device firmware of goldfish-nexus: `components/nexus5`,
 `components/goldfish`, `components/camera`, `components/nfc`,
-`components/seedkeeper`, the goldfish firmware fork changes
+`components/crypto`, `components/seedkeeper`, the goldfish firmware fork changes
 (`goldfish/firmware/src/app/{ui,seedkeeper_card,qrscan,psbt_review,unified_sighash}*`),
 the Nexus kernel configs (`components/nexus5/kernel-configs/7.3*.config`), the
 shared-kernel wipe/PON changes in `../linux/arch/arm/mach-qcom/wipe.c`, and the
@@ -147,6 +147,16 @@ what remains accepted risk.
   accepted only for segwit-v0 ECDSA inputs, with script code derived from
   the descriptor claim (not from PSBT-supplied scripts); review shows
   `UNIFIED|ALL`; the 166-vector table gates the implementation.
+- **Cryptographic primitives:** the shared `components/crypto` facade provides
+  software SHA-256, RFC 2104 HMAC-SHA1 over vendored public-domain Steve Reid
+  SHA-1 (required only by the SeedKeeper applet secure channel), and raw
+  AES-128-CBC over libwally's `wally_aes` block primitive (no padding, IV
+  updated to the last ciphertext block).  mbedTLS/TF-PSA-Crypto/PSA is not
+  linked or vendored; HMAC pads, SHA-1/SHA-256 state and AES temporaries are
+  scrubbed after use.  Host KATs (RFC 2202, FIPS 180-1, NIST SP 800-38A,
+  BIP340 tagged hash) plus golden `device_verify` digests guard the
+  implementation, and dev `--selftest sha` exercises the same primitives on
+  the Nexus 5.
 - **Device verification (About → Analyze Device):** validates GPT strictly
   (CRC32 of both headers and entry arrays, primary/backup entries identical,
   unique names, in-range entries) and computes logical boot/recovery hashes,
@@ -340,8 +350,10 @@ dev images use `goldfish_bare.autostart=1` and skip the gate):
    convenience only).  No on-device update or anti-rollback; flashing is
    manual via fastboot.
 9. **Open attack surface / not audited here:** kernel and its drivers
-   (camera V4L2/CAMSS, NFC, input, display), libwally/secp256k1/mbedTLS,
-   quirc/UR/PSBT parsers, and the upstream Goldfish app core; no fuzzing was
+   (camera V4L2/CAMSS, NFC, input, display), libwally/secp256k1,
+   `components/crypto` (vendored public-domain SHA-1, software SHA-256,
+   AES-CBC over libwally `wally_aes`), quirc/UR/PSBT parsers, and the
+   upstream Goldfish app core; no fuzzing was
    done in this pass.  The app runs as root; a memory-safety bug in any
    parsing path could break the RAM confidentiality of the loaded seed.
    Hardware/physical attacks and upstream build authenticity are out of
@@ -546,12 +558,16 @@ Review and testing record archived at `archive/security-test-report-2026-12-26.m
   GitHub CI workflow (`.github/workflows/ci.yml`, build provenance
   attestations); upstream build authenticity is out of scope.
 - **G15:** startup SHA-256 self-test in `main_goldfish.cpp` (refuses to
-  start on mismatch); dev `--selftest sha` passes on the Nexus 5 for
-  legacy mbedTLS one-shot/streaming, PSA one-shot/streaming, and the plain
-  `crypto_utils` fallback (2026-12-25).  `device_verify.c` and
-  `seedkeeper.c` both use the verified mbedTLS implementation; the old
-  wrong-digest comments were a caller stack/seek bug, now documented and
-  covered by the host backend test + on-device self-test.
+  start on mismatch).  mbedTLS/PSA was removed on 2026-12-26; the shared
+  `components/crypto` facade provides software SHA-256, RFC 2104 HMAC-SHA1
+  over vendored public-domain Steve Reid SHA-1, and raw AES-128-CBC over
+  libwally `wally_aes`.  Host KATs cover SHA-256/SHA-1/HMAC-SHA1/AES-CBC/
+  BIP340 tagged hash, plus golden `device_verify` digests captured before
+  and after the change.  On the Nexus 5 (dev image RAM-booted via fastboot,
+  2026-12-26) `--selftest sha` passed for SHA-256/HMAC-SHA1/AES-CBC and
+  `--selftest vectors` passed 166/166; a real SeedKeeper card passed
+  identify/login/info/list and card-generated temp-secret export/delete.
+  `device_verify.c`, `seedkeeper.c` and the NFC mock all use the same facade.
 - **G10:** simulator builds run the pthread workers
   (`GOLDFISH_NEXUS_WORKERS=1`) against the fault-injecting mock card
   (`mock_delay`, `mock_drop_after_login`, `mock_drop_next`, `mock_swap`,

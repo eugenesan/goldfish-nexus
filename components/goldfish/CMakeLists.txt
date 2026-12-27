@@ -85,21 +85,6 @@ if(NOT EXISTS "${WALLY_DIR}/src/amalgamation/combined.c")
   message(FATAL_ERROR "libwally-core not found at ${WALLY_DIR}. Run scripts/build-deps.sh.")
 endif()
 
-set(MBEDTLS_ROOT "$ENV{GOLDFISH_NEXUS_MBEDTLS_ARM}" CACHE PATH "ARM mbedTLS install prefix")
-if(NOT MBEDTLS_ROOT)
-  set(MBEDTLS_ROOT "$ENV{GOLDFISH_NEXUS_DEPS}/mbedtls-armhf")
-endif()
-if(NOT MBEDTLS_ROOT)
-  set(MBEDTLS_ROOT "/tmp/goldfish-nexus/artifacts/deps/mbedtls-armhf")
-endif()
-foreach(_lib mbedcrypto mbedtls mbedx509)
-  if(EXISTS "${MBEDTLS_ROOT}/lib/lib${_lib}.a")
-    set(_MBED_${_lib}_LIB "${MBEDTLS_ROOT}/lib/lib${_lib}.a")
-  endif()
-endforeach()
-if(NOT EXISTS "${MBEDTLS_ROOT}/include/mbedtls/sha256.h" OR NOT _MBED_mbedcrypto_LIB)
-  message(FATAL_ERROR "ARM mbedTLS not found under ${MBEDTLS_ROOT}. Run scripts/build-deps.sh.")
-endif()
 find_package(Threads REQUIRED)
 
 # ---- LVGL 9.2.2 ---------------------------------------------------------
@@ -133,6 +118,8 @@ add_executable(goldfish-nexus
   ${APP_IMAGE_SOURCES}
   ${QUIRC_SOURCES}
   "${WALLY_DIR}/src/amalgamation/combined.c"
+  ${COMP_DIR}/crypto/crypto_utils.c
+  ${COMP_DIR}/crypto/sha1.c
   ${COMP_DIR}/seedkeeper/seedkeeper.c
   ${COMP_DIR}/seedkeeper/seedkeeper_ecdh.c
   ${COMP_DIR}/nfc/nfc.c
@@ -151,6 +138,7 @@ target_include_directories(goldfish-nexus PRIVATE
   "${GEN_DIR}"
   "${NEXUS_DIR}"
   "${NEXUS_DIR}/include"
+  "${COMP_DIR}/crypto"
   "${COMP_DIR}/seedkeeper"
   "${COMP_DIR}/nfc"
   "${COMP_DIR}/goldfish"
@@ -163,14 +151,12 @@ target_include_directories(goldfish-nexus PRIVATE
   "${WALLY_DIR}/src"
   "${WALLY_DIR}/src/ccan"
   "${WALLY_DIR}/src/secp256k1/include"
-  "${MBEDTLS_ROOT}/include"
   "${LVGL_DIR}"
   "${LVGL_DIR}/src"
 )
 
 target_compile_definitions(goldfish-nexus PRIVATE
   LV_CONF_INCLUDE_SIMPLE
-  GOLDFISH_USE_PSA=1
   GOLDFISH_NEXUS_TARGET=1
   KERN_NFC_BACKEND_BCM2079X=1
   SEEDKEEPER_SECURE_CHANNEL=1
@@ -205,7 +191,6 @@ set_source_files_properties(${QUIRC_SOURCES} PROPERTIES COMPILE_OPTIONS
 
 target_link_libraries(goldfish-nexus PRIVATE
   lvgl
-  ${_MBED_mbedcrypto_LIB}
   Threads::Threads
   m
 )

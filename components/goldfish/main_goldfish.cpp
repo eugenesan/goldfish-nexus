@@ -17,7 +17,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <mbedtls/sha256.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -25,6 +24,7 @@
 #include <unistd.h>
 
 #include "bsp/esp-bsp.h"
+#include "crypto_utils.h"
 #include "esp_lvgl_port.h"
 #include "lvgl.h"
 #include "ui.h"
@@ -228,7 +228,7 @@ static bool sha256_startup_selftest(void) {
       0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
       0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad};
   unsigned char got[32];
-  if (mbedtls_sha256((const unsigned char *)"abc", 3, got, 0) != 0)
+  if (crypto_sha256((const uint8_t *)"abc", 3, got) != CRYPTO_OK)
     return false;
   return memcmp(got, want, sizeof(got)) == 0;
 }

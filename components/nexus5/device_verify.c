@@ -23,29 +23,25 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
-#include <mbedtls/sha256.h>
 
-/* SHA-256 via mbedTLS, the same one-shot implementation SeedKeeper uses.
- * The earlier report of wrong legacy mbedtls_sha256_* streaming digests on
- * ARM was traced to a caller stack/seek bug (see hash_region_fd below); the
- * on-device `--selftest sha` passes for mbedTLS one-shot/streaming, PSA, and
- * the plain crypto_utils fallback (verified 2026-12-25). */
-typedef mbedtls_sha256_context dv_sha256_ctx;
+#include "crypto_utils.h"
+
+/* SHA-256 via the shared software crypto facade (crypto_utils.c). */
+typedef crypto_sha256_ctx_t dv_sha256_ctx;
 
 static void dv_sha256_init(dv_sha256_ctx *ctx) {
-  mbedtls_sha256_init(ctx);
-  (void)mbedtls_sha256_starts(ctx, 0);
+  (void)crypto_sha256_begin(ctx);
 }
 
 static int dv_sha256_update(dv_sha256_ctx *ctx, const uint8_t *data,
                             size_t len) {
-  return mbedtls_sha256_update(ctx, data, len) == 0 ? 0 : -1;
+  return crypto_sha256_update(ctx, data, len) == CRYPTO_OK ? 0 : -1;
 }
 
 static int dv_sha256_finish(dv_sha256_ctx *ctx, uint8_t out[32]) {
-  int rc = mbedtls_sha256_finish(ctx, out);
-  mbedtls_sha256_free(ctx);
-  return rc == 0 ? 0 : -1;
+  int rc = crypto_sha256_finish(ctx, out);
+  crypto_sha256_abort(ctx);
+  return rc == CRYPTO_OK ? 0 : -1;
 }
 #include <stdio.h>
 #include <stdlib.h>

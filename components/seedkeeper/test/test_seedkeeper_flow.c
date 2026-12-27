@@ -19,9 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <mbedtls/sha256.h>
-
 #include "../seedkeeper.h"
+#include "crypto_utils.h"
 
 static int failures;
 
@@ -96,7 +95,7 @@ static void put_sw(uint8_t *sw1, uint8_t *sw2, uint16_t sw) {
 
 static size_t fingerprint(const uint8_t *data, size_t len, uint8_t out[4]) {
   uint8_t digest[32];
-  mbedtls_sha256(data, len, digest, 0);
+  crypto_sha256(data, len, digest);
   memcpy(out, digest, 4);
   return 4;
 }
@@ -438,7 +437,7 @@ static void test_new_seed_flow(void) {
   CHECK(a.count == 2);
   CHECK(a.secrets[1].len == payload_len);
   CHECK(memcmp(a.secrets[1].data, payload, payload_len) == 0);
-  mbedtls_sha256(payload, payload_len, digest, 0);
+  crypto_sha256(payload, payload_len, digest);
   CHECK(memcmp(fp, digest, 4) == 0);
 
   /* A5: free the raw entropy secret, leaving one clean secret. */

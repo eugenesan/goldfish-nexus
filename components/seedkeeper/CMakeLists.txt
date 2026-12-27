@@ -2,7 +2,7 @@
 # through ports/nexus5/CMakeLists.txt; upstream builds it as a component.
 idf_component_register(SRCS "seedkeeper.c" "seedkeeper_ecdh.c"
                        INCLUDE_DIRS "."
-                       PRIV_REQUIRES mbedtls libwally-core)
+                       PRIV_REQUIRES libwally-core)
 
 # Applet v0.1 secure channel: needed by cards that report
 # needs_secure_channel.  Plaintext-only builds can turn it off.

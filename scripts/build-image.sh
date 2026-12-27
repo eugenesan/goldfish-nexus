@@ -79,9 +79,9 @@ if [ "$CLEAN" = "1" ]; then
         "$GOLDFISH_NEXUS_BUILD/busybox-armhf" \
         "$GOLDFISH_NEXUS_BUILD/busybox-src" \
         "$GOLDFISH_BIN" "$OUT"
-    bash "$ROOT/scripts/build-deps.sh" --only arm --clean >/dev/null
+    bash "$ROOT/scripts/build-deps.sh" --clean >/dev/null
 fi
-bash "$ROOT/scripts/build-deps.sh" --only arm >/dev/null
+bash "$ROOT/scripts/build-deps.sh" >/dev/null
 
 if [ "${SKIP_KERNEL:-0}" != "1" ]; then
     export KERNEL_OUT="$KERNEL_OUT_VARIANT"

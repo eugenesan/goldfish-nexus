@@ -37,8 +37,7 @@ if [ "$CLEAN" = "1" ]; then
 fi
 
 if [ ! -e "$GOLDFISH_NEXUS_LVGL_DIR/lvgl.h" ] || \
-   [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ] || \
-   [ ! -e "$GOLDFISH_NEXUS_MBEDTLS_HOST/lib/libmbedcrypto.a" ]; then
+   [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ]; then
     bash "$ROOT/scripts/build-deps.sh"
 fi
 

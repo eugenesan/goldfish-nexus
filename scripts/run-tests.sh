@@ -9,8 +9,7 @@ source "$ROOT/scripts/env.sh"
 [ -f "$ROOT/goldfish/firmware/platformio.ini" ] || { echo "goldfish submodule not initialized; run scripts/setup-upstream.sh" >&2; exit 1; }
 
 if [ ! -e "$GOLDFISH_NEXUS_LVGL_DIR/lvgl.h" ] || \
-   [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ] || \
-   [ ! -e "$GOLDFISH_NEXUS_MBEDTLS_HOST/lib/libmbedcrypto.a" ]; then
+   [ ! -e "$GOLDFISH_NEXUS_LIBWALLY_DIR/src/amalgamation/combined.c" ]; then
     bash "$ROOT/scripts/build-deps.sh"
 fi
 
@@ -25,21 +24,28 @@ else
     PIO="$GOLDFISH_NEXUS_PIO_VENV/bin/pio"
 fi
 
-# SeedKeeper host tests (kern-nexus port): mbedTLS-only mock transport suite.
+# Shared crypto KATs (SHA-256, HMAC-SHA1, AES-CBC, BIP340 tagged hash).
+echo "Running shared crypto KAT host tests..."
+make -C "$ROOT/components/crypto/test" \
+    GOLDFISH_NEXUS_TMP="$GOLDFISH_NEXUS_TMP" \
+    GOLDFISH_NEXUS_DEPS="$GOLDFISH_NEXUS_DEPS" \
+    GOLDFISH_NEXUS_TESTS="$GOLDFISH_NEXUS_TESTS" \
+    LIBWALLY_ROOT="$GOLDFISH_NEXUS_LIBWALLY_DIR" test
+
+# SeedKeeper host tests (kern-nexus port): plain applet/flow suite.
 # The secure-channel suite runs under PlatformIO below (it links libwally).
 echo "Running SeedKeeper applet/flow host tests..."
 make -C "$ROOT/components/seedkeeper/test" \
     GOLDFISH_NEXUS_TMP="$GOLDFISH_NEXUS_TMP" \
     GOLDFISH_NEXUS_DEPS="$GOLDFISH_NEXUS_DEPS" \
     GOLDFISH_NEXUS_TESTS="$GOLDFISH_NEXUS_TESTS" \
-    MBEDTLS_HOST_ROOT="$GOLDFISH_NEXUS_MBEDTLS_HOST" test
+    LIBWALLY_ROOT="$GOLDFISH_NEXUS_LIBWALLY_DIR" test
 
 echo "Running Nexus 5 device-verify (GPT validation) host tests..."
 make -C "$ROOT/components/nexus5/test" \
     GOLDFISH_NEXUS_TMP="$GOLDFISH_NEXUS_TMP" \
     GOLDFISH_NEXUS_DEPS="$GOLDFISH_NEXUS_DEPS" \
     GOLDFISH_NEXUS_TESTS="$GOLDFISH_NEXUS_TESTS" \
-    MBEDTLS_HOST_ROOT="$GOLDFISH_NEXUS_MBEDTLS_HOST" \
     LIBWALLY_ROOT="$GOLDFISH_NEXUS_LIBWALLY_DIR" test
 
 export PLATFORMIO_BUILD_DIR="$GOLDFISH_NEXUS_PIO_BUILD"

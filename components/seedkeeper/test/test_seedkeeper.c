@@ -3,16 +3,15 @@
  *
  * A mock NFC transport records every APDU and replays scripted card
  * responses, so the wire format is checked without a card.  The expected
- * fingerprints come from mbedTLS SHA-256, the same primitive the card uses.
+ * fingerprints use the shared crypto_utils SHA-256, the same primitive the card uses.
  */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include <mbedtls/sha256.h>
-
 #include "../seedkeeper.h"
+#include "crypto_utils.h"
 
 static int failures;
 
@@ -292,7 +291,7 @@ static void test_import(void) {
 
   for (i = 0; i < sizeof(secret); i++)
     secret[i] = (uint8_t)i;
-  mbedtls_sha256(secret, sizeof(secret), digest, 0);
+  crypto_sha256(secret, sizeof(secret), digest);
 
   mock_reset(&m);
   seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
@@ -363,7 +362,7 @@ static void test_export(void) {
   /* Export verifies header fingerprint == SHA256(secret)[0:4]. */
   {
     uint8_t digest[32];
-    mbedtls_sha256(secret, sizeof(secret), digest, 0);
+    crypto_sha256(secret, sizeof(secret), digest);
     memcpy(h + 8, digest, 4);
   }
 

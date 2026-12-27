@@ -10,9 +10,6 @@
 #include "nfc_mock.h"
 
 #include <fcntl.h>
-#include <mbedtls/aes.h>
-#include <mbedtls/md.h>
-#include <mbedtls/sha256.h>
 #include <secp256k1.h>
 #include <secp256k1_ecdh.h>
 #include <stdint.h>
@@ -22,6 +19,7 @@
 #include <unistd.h>
 
 #include "seedkeeper.h"
+#include "crypto_utils.h"
 
 #define MOCK_TRACE(...) do { if (getenv("GOLDFISH_NFC_MOCK_TRACE")) fprintf(stderr, "[mock] " __VA_ARGS__); } while (0)
 
@@ -136,26 +134,13 @@ static int mock_random(uint8_t *out, size_t len) {
 
 static int hmac_sha1(const uint8_t *key, size_t key_len, const uint8_t *data,
                      size_t data_len, uint8_t out[20]) {
-  const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA1);
-  if (!md)
-    return -1;
-  return mbedtls_md_hmac(md, key, key_len, data, data_len, out) == 0 ? 0 : -1;
+  return crypto_hmac_sha1(key, key_len, data, data_len, out);
 }
 
 static int aes_cbc(const uint8_t key[16], uint8_t iv[16], const uint8_t *in,
                    size_t len, uint8_t *out, int decrypt) {
-  mbedtls_aes_context ctx;
-  int rc;
-  mbedtls_aes_init(&ctx);
-  rc = decrypt ? mbedtls_aes_setkey_dec(&ctx, key, 128)
-               : mbedtls_aes_setkey_enc(&ctx, key, 128);
-  if (rc == 0)
-    rc = mbedtls_aes_crypt_cbc(&ctx,
-                               decrypt ? MBEDTLS_AES_DECRYPT
-                                       : MBEDTLS_AES_ENCRYPT,
-                               len, iv, in, out);
-  mbedtls_aes_free(&ctx);
-  return rc == 0 ? 0 : -1;
+  return decrypt ? crypto_aes_cbc_decrypt(key, iv, in, len, out)
+                 : crypto_aes_cbc_encrypt(key, iv, in, len, out);
 }
 
 static int ecdh_hash_x(unsigned char *output, const unsigned char *x32,
@@ -315,7 +300,7 @@ static size_t write_header(uint8_t *out, const mock_secret_t *s) {
   out[2] = s->type;
   out[3] = 0x01;
   out[4] = s->export_rights;
-  mbedtls_sha256(s->data, s->len, digest, 0);
+  crypto_sha256(s->data, s->len, digest);
   memcpy(out + 8, digest, SEEDKEEPER_FINGERPRINT_SIZE);
   out[12] = s->subtype;
   out[14] = (uint8_t)label_len;
@@ -325,7 +310,7 @@ static size_t write_header(uint8_t *out, const mock_secret_t *s) {
 
 static int fingerprint_of(const uint8_t *data, size_t len, uint8_t out[4]) {
   uint8_t digest[32];
-  mbedtls_sha256(data, len, digest, 0);
+  crypto_sha256(data, len, digest);
   memcpy(out, digest, 4);
   return 0;
 }
@@ -425,7 +410,7 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
     msg[0] = 0;
     msg[1] = 0x20;
     memcpy(msg + 2, pub33 + 1, 32);
-    mbedtls_sha256(msg, sizeof(msg), hash, 0);
+    crypto_sha256(msg, sizeof(msg), hash);
     if (sign_compact(auth_priv, hash, sig) != 0) {
       *sw = 0x9CFF;
       return 0;
@@ -671,7 +656,7 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
       memcpy(full, card.export_header, card.export_header_len);
       memcpy(full + card.export_header_len, s->data, total);
       uint8_t hash[32];
-      mbedtls_sha256(full, card.export_header_len + total, hash, 0);
+      crypto_sha256(full, card.export_header_len + total, hash);
       uint8_t sig[64];
       if (sign_compact(auth_priv, hash, sig) != 0) {
         *sw = 0x9CFF;
@@ -804,7 +789,7 @@ static size_t sc_init(const uint8_t *data, size_t len, uint8_t *resp,
   msg[1] = 0x20;
   memcpy(msg + 2, x, 32);
   uint8_t hash[32], sig[64];
-  mbedtls_sha256(msg, sizeof(msg), hash, 0);
+  crypto_sha256(msg, sizeof(msg), hash);
   if (sign_compact(eph_priv, hash, sig) != 0) { MOCK_TRACE("sig1 fail\n"); return 0; }
   resp[p++] = 0;
   resp[p++] = 64;
@@ -813,7 +798,7 @@ static size_t sc_init(const uint8_t *data, size_t len, uint8_t *resp,
 
   /* sig2: authentikey signs SHA256(transcript prefix up to here). */
   size_t prefix_len = p;
-  mbedtls_sha256(resp, prefix_len, hash, 0);
+  crypto_sha256(resp, prefix_len, hash);
   if (sign_compact(auth_priv, hash, sig) != 0) { MOCK_TRACE("sig2 fail\n"); return 0; }
   resp[p++] = 0;
   resp[p++] = 64;

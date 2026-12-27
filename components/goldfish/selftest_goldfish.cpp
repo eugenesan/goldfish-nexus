@@ -1,6 +1,7 @@
 // goldfish-nexus: dev-image self tests (compiled only when GOLDFISH_BARE_SHELL=1).
 //
 // Run the same binary as `/init --selftest <mode>` from the serial shell:
+//   sha       SHA-256, HMAC-SHA1 and AES-CBC KATs on the device
 //   vectors   unified sighash 166-vector gate on the device
 //   sk PIN    real NFC SeedKeeper identify/login/info/list + temp generate
 //   cam       camera init/stream preview/still/band + QR decode if visible
@@ -12,9 +13,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-#include <mbedtls/sha256.h>
-#include <psa/crypto.h>
 
 extern "C" {
 #include "crypto_utils.h"
@@ -69,62 +67,90 @@ static int selftest_sha(void) {
        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"},
   };
   int fail = 0;
-  (void)psa_crypto_init();
   for (size_t i = 0; i < sizeof(vec) / sizeof(vec[0]); i++) {
     const unsigned char *in = (const unsigned char *)vec[i].input;
     size_t len = strlen(vec[i].input);
     unsigned char got[32];
     char tag[64];
 
-    if (mbedtls_sha256(in, len, got, 0) == 0) {
-      snprintf(tag, sizeof(tag), "%s legacy-oneshot", vec[i].name);
+    if (crypto_sha256(in, len, got) == CRYPTO_OK) {
+      snprintf(tag, sizeof(tag), "%s sha256-oneshot", vec[i].name);
       fail += sha_hex_eq(got, vec[i].want, tag);
     } else fail++;
     for (size_t chunk = 1; chunk <= 7; chunk++) {
-      mbedtls_sha256_context c;
-      mbedtls_sha256_init(&c);
-      mbedtls_sha256_starts(&c, 0);
+      crypto_sha256_ctx_t ctx;
+      if (crypto_sha256_begin(&ctx) != CRYPTO_OK) { fail++; continue; }
       for (size_t off = 0; off < len; off += chunk) {
         size_t n = len - off > chunk ? chunk : len - off;
-        mbedtls_sha256_update(&c, in + off, n);
+        if (crypto_sha256_update(&ctx, in + off, n) != CRYPTO_OK) fail++;
       }
-      mbedtls_sha256_finish(&c, got);
-      mbedtls_sha256_free(&c);
-      snprintf(tag, sizeof(tag), "%s legacy-stream-%zu", vec[i].name, chunk);
-      fail += sha_hex_eq(got, vec[i].want, tag);
-    }
-    size_t olen = 0;
-    if (psa_hash_compute(PSA_ALG_SHA_256, in, len, got, sizeof(got), &olen) ==
-            PSA_SUCCESS && olen == 32) {
-      snprintf(tag, sizeof(tag), "%s psa-oneshot", vec[i].name);
-      fail += sha_hex_eq(got, vec[i].want, tag);
-    } else fail++;
-    {
-      psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
-      psa_hash_setup(&op, PSA_ALG_SHA_256);
-      for (size_t off = 0; off < len; off++) psa_hash_update(&op, in + off, 1);
-      olen = 0;
-      psa_hash_finish(&op, got, sizeof(got), &olen);
-      snprintf(tag, sizeof(tag), "%s psa-stream-1", vec[i].name);
-      fail += sha_hex_eq(got, vec[i].want, tag);
-    }
-    if (crypto_sha256(in, len, got) == 0) {
-      snprintf(tag, sizeof(tag), "%s crypto_utils-oneshot", vec[i].name);
-      fail += sha_hex_eq(got, vec[i].want, tag);
-    } else fail++;
-    {
-      crypto_sha256_ctx_t ctx;
-      crypto_sha256_begin(&ctx);
-      for (size_t off = 0; off < len; off += 3) {
-        size_t n = len - off > 3 ? 3 : len - off;
-        crypto_sha256_update(&ctx, in + off, n);
-      }
-      crypto_sha256_finish(&ctx, got);
-      snprintf(tag, sizeof(tag), "%s crypto_utils-stream-3", vec[i].name);
+      if (crypto_sha256_finish(&ctx, got) != CRYPTO_OK) fail++;
+      snprintf(tag, sizeof(tag), "%s sha256-stream-%zu", vec[i].name, chunk);
       fail += sha_hex_eq(got, vec[i].want, tag);
     }
   }
-  printf("sha256 self-test: %d failures\n", fail);
+  {
+    static const char *key_hex = "4a656665"; /* "Jefe" */
+    static const char *msg = "what do ya want for nothing?";
+    static const char *want = "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79";
+    size_t key_len = 0, mlen = strlen(msg);
+    unsigned char *key = unhex(key_hex, &key_len);
+    unsigned char got[20];
+    static const char hx[] = "0123456789abcdef";
+    char hex[41];
+    if (crypto_hmac_sha1(key, key_len, (const unsigned char *)msg, mlen,
+                         got) != CRYPTO_OK) {
+      printf("HMAC-SHA1 FAIL: call\n");
+      fail++;
+    } else {
+      for (int i = 0; i < 20; i++) {
+        hex[2 * i] = hx[got[i] >> 4];
+        hex[2 * i + 1] = hx[got[i] & 15];
+      }
+      hex[40] = 0;
+      if (strcmp(hex, want) != 0) {
+        printf("HMAC-SHA1 FAIL: got %s want %s\n", hex, want);
+        fail++;
+      }
+    }
+    free(key);
+  }
+  {
+    /* NIST SP 800-38A F.2.1 CBC-AES128 encrypt/decrypt, 4 blocks. */
+    static const char *key_hex = "2b7e151628aed2a6abf7158809cf4f3c";
+    static const char *iv_hex = "000102030405060708090a0b0c0d0e0f";
+    static const char *pt_hex =
+        "6bc1bee22e409f96e93d7e117393172a"
+        "ae2d8a571e03ac9c9eb76fac45af8e51"
+        "30c81c46a35ce411e5fbc1191a0a52ef"
+        "f69f2445df4f9b17ad2b417be66c3710";
+    static const char *ct_hex =
+        "7649abac8119b246cee98e9b12e9197d"
+        "5086cb9b507219ee95db113a917678b2"
+        "73bed6b8e3c1743b7116e69e22229516"
+        "3ff1caa1681fac09120eca307586e1a7";
+    size_t kl, il, pl, cl;
+    unsigned char *key = unhex(key_hex, &kl);
+    unsigned char *iv0 = unhex(iv_hex, &il);
+    unsigned char *pt = unhex(pt_hex, &pl);
+    unsigned char *ct = unhex(ct_hex, &cl);
+    unsigned char iv[16], out[64];
+    int ok = 1;
+    memcpy(iv, iv0, 16);
+    if (crypto_aes_cbc_encrypt(key, iv, pt, pl, out) != CRYPTO_OK ||
+        memcmp(out, ct, cl) != 0 || memcmp(iv, ct + cl - 16, 16) != 0)
+      ok = 0;
+    memcpy(iv, iv0, 16);
+    if (crypto_aes_cbc_decrypt(key, iv, ct, cl, out) != CRYPTO_OK ||
+        memcmp(out, pt, pl) != 0 || memcmp(iv, ct + cl - 16, 16) != 0)
+      ok = 0;
+    if (!ok) {
+      printf("AES-CBC FAIL\n");
+      fail++;
+    }
+    free(key); free(iv0); free(pt); free(ct);
+  }
+  printf("crypto self-test: %d failures\n", fail);
   return fail ? 1 : 0;
 }
 
@@ -296,6 +322,9 @@ static int selftest_sk(const char *pin) {
   for (int i = 0; i < 8; i++)
     printf("%02x", fp[i]);
   printf("\n");
+  /* Non-interactive selftest accepts the just-identified card, matching
+   * Send PIN on the Check card screen. */
+  sk_card_accept_identity();
   rc = sk_card_login(pin ? pin : "123456", err, sizeof(err));
   if (rc != 0) {
     printf("sk login: failed rc=%d %s\n", rc, err);

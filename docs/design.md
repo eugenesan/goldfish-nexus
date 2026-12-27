@@ -166,9 +166,14 @@ copied verbatim from upstream `.github/requirements/platformio.txt`), `artifacts
 | libwally-core | 1.6.1, commit `f7b0a15b8d6fc79a5c4ed0123955dd482934483e` | `e748f7ba76b7e9b297223272e43d1ae93245e70df95f05ee12a2167db905b04e` | Upstream `platformio.ini` git pin, fetched as archive |
 | secp256k1-zkp | `8e1f96c20e16bf960be6caec7f3c94acb360cdf2` (libwally submodule) | `4a59dd9f1a05e16ce89d7925fee18dbe86112606c34acd4cfcce9b615f0d08a3` | BlockstreamResearch/secp256k1-zkp (libwally `.gitmodules` + gitlink) |
 | quirc | vendored upstream `f2e4271ae43a15d9263704e07bc86cba5697d74d` | n/a (in `goldfish/firmware/lib/quirc`, ISC) | Upstream vendored |
-| mbedTLS | 3.6.7 | `a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6` | Same archive/hash as kern-nexus; host-static and ARM-static `mbedcrypto` for SeedKeeper secure channel and PSA SHA-256 |
+| SHA-1 (vendored) | Steve Reid public-domain `sha1.c`/`sha1.h` (clibs/sha1, retrieved 2026-12-26) | n/a (source in `components/crypto/sha1.{c,h}`) | HMAC-SHA1 for SeedKeeper secure channel only |
 | busybox | 1.38.0 | `34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2` | Goldfish-nexus independent pin; static ARM `/bin/sh` in dev initramfs only (release ships no busybox; e2fsprogs pin dropped as unused) |
 | Unity (test only) | PlatformIO registry `throwtheswitch/Unity@^2.6.1` | not pinned in archive cache | Fetched by PlatformIO during first `pio test`; gap noted in `docs/archive/task0-report.md` |
+
+mbedTLS 3.6.7 / PSA was removed on 2026-12-26 (3.6 LTS ends 2027-03-28).
+The shared `components/crypto` facade now provides software SHA-256, RFC 2104
+HMAC-SHA1 over the vendored public-domain SHA-1, and raw AES-128-CBC over
+libwally's `wally_aes` block primitive (no padding, IV updated in place).
 
 
 ## Borrowings from kern-nexus (copied 2026-12-23)
@@ -231,18 +236,20 @@ New files in `components/goldfish/`:
   (`screen-grab.py`, `uart_exec.py`, `uart_capture.py`, `serial-cmd.py`,
   `reboot-fastboot.sh`, `deploy.sh`, `ymodem-transfer.py`).
 - `selftest_goldfish.cpp`: dev-only `--selftest sha|vectors|cam|sk` modes
-  (SHA-256 mbedTLS/PSA/fallback vectors, 166 unified vectors, camera
+  (SHA-256/HMAC-SHA1/AES-CBC KATs, 166 unified vectors, camera
   preview/still/band/QR decode, real NFC SeedKeeper identify/login/info/
   list/temp generate); `main_goldfish.cpp` runs a SHA-256("abc") startup
   self-test and refuses to start on mismatch.
 - `components/goldfish/CMakeLists.txt`: ARM static CMake build (LVGL 9.2.2
-  source, libwally amalgamation `f7b0a15`, quirc, mbedTLS ARM, SeedKeeper/NFC
-  BCM2079x, camera/camd, Goldfish app, generated `version.h`).
+  source, libwally amalgamation `f7b0a15`, shared `components/crypto`
+  facade, quirc, SeedKeeper/NFC BCM2079x, camera/camd, Goldfish app,
+  generated `version.h`).
 
 Goldfish-unified-sighash transplant: `goldfish/firmware/src/app/unified_sighash.{c,h}`
 is kern-nexus `kern/main/core/unified_sighash.c` (unchanged algorithm for
-segwit v0 ECDSA 0x21), `crypto_utils.{c,h}` adds PSA streaming SHA-256 with
-a self-contained fallback, and `goldfish/firmware/test/fixtures/unified_sighash_vectors.h`
+segwit v0 ECDSA 0x21), the shared `components/crypto/crypto_utils.{c,h}`
+facade provides software SHA-256 (plus HMAC-SHA1/AES-CBC for SeedKeeper and
+device verification), and `goldfish/firmware/test/fixtures/unified_sighash_vectors.h`
 is kern's 166-vector table ported to a C fixture.  `psbt_review.{cpp,h}`
 gates/accepts 0x21, shows `UNIFIED|ALL`, signs via the custom path and
 re-verifies unified digests.
@@ -255,7 +262,7 @@ re-verifies unified digests.
 | `goldfish/firmware/src/{app/ui.cpp,app/qrscan.*,sim/main.cpp,test/test_qrscan}` | Rebased fork onto upstream v0.6.0: adopted scanner QR outline / unread feedback (target worker snapshots outline under mutex and serves `qrscan_outline`), Seed ready `Test backup` / `Use now` both-ask flow, and upstream qrscan tests; resolved `test_singlesig` conflict keeping port button label `New / Load seed` with upstream Test backup semantics | Upstream sync; preserves Nexus worker decoding and new scanner feedback |
 | `goldfish/firmware/src/app/seedkeeper_card.{h,cpp}` (new) | Real `nfc`/`seedkeeper` C-stack card session/ops (identify, PIN-first login/relogin with secure channel required, info/list/export/delete, card-generated new seed with temp deletion, BIP39 load/save with stored passphrase support, fingerprint words) | Replaces the early mock `card_backend` (removed) |
 | `goldfish/firmware/src/app/{seedkeeper_card.cpp,psbt_review.*,ui.cpp,sim/main.cpp}` | `card_backend.h`/`sim/card_backend_sim.cpp` removed | Superseded by real C stack + simulator mock backend |
-| `goldfish/firmware/src/app/{unified_sighash.*,crypto_utils.*}` (new) | Kern unified sighash transplant + PSA/fallback SHA-256 | §4.7 unified sighash required |
+| `goldfish/firmware/src/app/unified_sighash.*` (new) + `components/crypto/` | Kern unified sighash transplant; shared crypto facade moved out of the firmware tree (software SHA-256, HMAC-SHA1 via public-domain SHA-1, AES-CBC via libwally `wally_aes`) | §4.7 unified sighash; shared by firmware, SeedKeeper/NFC and Nexus code without mbedTLS/TF-PSA-Crypto |
 | `goldfish/firmware/src/app/qrscan.{cpp,h}` | Native-frame decode only (an intermediate resolution pyramid + cadence caps were tried for CPU and reverted: they hurt preview rate/lag).  Target-only native-preview hooks (`platform_camera_preview_*`) | Kern-style native preview + background decode keeps the preview at the camd publish rate independent of quirc; dense QR keeps every sensor pixel |
 | `goldfish/firmware/src/app/ui.cpp` (target scan path) | Background decode worker thread (latest-frame queue + 4-deep payload ring, synchronous fallback), native-preview presentation with LVGL overlay rects, screensaver-idle closes camera pages (short power press too) | Preview/touch stay responsive while a dense code identifies; camera power is bounded by the saver timer instead of the session timeout |
 | `goldfish/firmware/src/app/theme.h`, `components/nexus5/bsp_nexus5.c` | Target logical height 426 (full 1080x1920, 4.5x fit-width, no bars); line-buffered 4.5x flush reuses horizontal expansion across repeated source rows; native camera preview blit inside the flush (overlay rects skipped so LVGL corners/chip stay solid); screensaver cadence 60 ms on target | Native-height UI fast path, kern-style 1:1 camera preview without logical downscale blocks, and lower idle CPU/power |
@@ -265,10 +272,10 @@ re-verifies unified digests.
 | `.github/workflows/ci.yml` | GitHub Actions CI: host unit/e2e/screenshot determinism; single release-image clean build with ccache enabled, pinned Ubuntu snapshot toolchain via `scripts/setup-toolchain.sh` driven by `scripts/setup-toolchain.conf` (with `--update` pin refresh), version-tag validation, pinned kernel commit, manifest/image hash cross-check, pinned actions, attestation/upload and tag release marked Pre-release; validation is comparing local clean-build hash/logical words with the CI artifact/manifest; clones goldfish fork sparse and `eugenesan/linux-msm8974` branch `qcom-msm8974-7.3.y-wipe` | Audit G14 supply signing/reproducibility via CI; requires pushed outer/goldfish/kernel commits |
 | `components/nexus5/bare_init.c` (Vol+ gate) | Default 3 s window (3000 ms; `goldfish_bare.gate_ms` override) counted from PID 1 entry after devtmpfs/cmdline setup, before fb0 wait/app start (measured ~3.5 s after kernel start and ~0.9 s after the lm3630 backlight intensity-change cue; Home ~1.5 s after Vol+ accepted).  Ends on first held/pressed Vol+ or deadline; timeout requests kernel `POWER_OFF`, so release warm-reboots into the recovery wipe image (wipe, sampled verification, LED blink, powerdown), never the boot partition.  Dev autostart skips gate; no-key-device fails open | Short accidental-activation window with a stable boot anchor; boot-loop mitigation when signer is installed to both boot and recovery and Vol+ is not held (e.g. accidental child power-on) |
 | `goldfish/firmware/src/app/ui.cpp` (About) | Shows Device fingerprint, Recovery (logical), and Boot (logical); wording "Device fingerprint (also shown on Power off page) represent the aggregate state of the device. Please see documentation for details." | Boot-partition verification for installs to boot; matches safe-use docs |
-| `components/nexus5/device_verify.c`, `../linux wipe.c` | `device_verify.c` uses mbedTLS SHA-256 like SeedKeeper (wrong-digest comment corrected) and uses a test disk path for host GPT tests; kernel wipe performs no `misc`/BCB access (release ignores BCB), gates the completion blink on sampled post-wipe verification (retry once, no blink on failure), and the panic notifier directly writes the IMEM recovery reason and drops QCOM PS_HOLD (0xfc4ab000) after pre-mapping at init, with PMIC PON type WARM_RESET programmed when userspace arms the marker; optional dev-only crash/lockup test trigger (`/sys/kernel/wipe/test`) behind `CONFIG_QCOM_RAM_WIPE_TEST_TRIGGER` | G15/G16 and F4 crash->wipe fixes; hard-IRQ/hard-lockup validation |
+| `components/nexus5/device_verify.c`, `../linux wipe.c` | `device_verify.c` uses the shared `components/crypto` SHA-256 facade and uses a test disk path for host GPT tests; kernel wipe performs no `misc`/BCB access (release ignores BCB), gates the completion blink on sampled post-wipe verification (retry once, no blink on failure), and the panic notifier directly writes the IMEM recovery reason and drops QCOM PS_HOLD (0xfc4ab000) after pre-mapping at init, with PMIC PON type WARM_RESET programmed when userspace arms the marker; optional dev-only crash/lockup test trigger (`/sys/kernel/wipe/test`) behind `CONFIG_QCOM_RAM_WIPE_TEST_TRIGGER` | G15/G16 and F4 crash->wipe fixes; hard-IRQ/hard-lockup validation |
 | `goldfish/firmware/src/app/psbt_review.{cpp,h}` | Accept 0x21, custom sign/verify branch, `UNIFIED|ALL` review marker | §4.7 |
 | `goldfish/firmware/src/sim/main.cpp` | `power short`/`power long`/`saver` `SIM_CONTROL` commands; `run_shots` extended to 228 deterministic frames (menu/PowerOff/SeedKeeper/unified; worker results awaited deterministically, `SIM_CONTROL` mock-card fault commands) | Sim-first verification |
-| `goldfish/firmware/nexus_stack.py`, `platformio.ini`, `lib/wally/config/config.h` | `GOLDFISH_USE_PSA=1`; compile `crypto_utils.c`/`unified_sighash.c`; host libwally config `HAVE_EXPLICIT_BZERO=1` | Unified sighash build; wipe-strength bzero |
+| `goldfish/firmware/nexus_stack.py`, `platformio.ini`, `lib/wally/config/config.h` | Compile shared `components/crypto` sources (sim/test and RP2350 board env) plus `unified_sighash.c`; host libwally config `HAVE_EXPLICIT_BZERO=1` | Unified sighash and shared crypto build; wipe-strength bzero |
 | `goldfish/firmware/test/test_unified_sighash/`, `test/fixtures/unified_sighash_vectors.h`, `test/test_psbt/test_main.cpp` | 166-vector host test + 6 unified PSBT gate/sign/verify cases | §4.7 gate |
 | `goldfish/firmware/e2e/test_nexus_features.py` | New e2e for SeedKeeper flows, letter PIN acceptance and unified sign; legacy e2e updated (`"New / Load seed"`, hamburger/power-off/power button) | §4.9 e2e coverage |
 

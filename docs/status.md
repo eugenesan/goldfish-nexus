@@ -15,12 +15,18 @@ are in `archive/`.
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified; camera/SeedKeeper/battery and recovery delivery/power-off hardware-validated; see `security.md` §7) |
-| host baseline | 183 Unity unit tests + SeedKeeper/nexus5 host suites, 136 e2e tests, 228 deterministic screenshot frames |
+| host baseline | 183 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5 host suites, 136 e2e tests, 228 deterministic screenshot frames |
 
 ## What works
 
 - Goldfish signer in the simulator and as a static ARM bare image for
   the Nexus 5 (PID 1 supervisor, wipe-on-power-off, serial shells).
+- Crypto migration (`components/crypto`): mbedTLS/PSA removed; shared
+  software SHA-256, public-domain SHA-1 HMAC-SHA1 and libwally `wally_aes`
+  AES-CBC; host KATs + golden `device_verify` digests, 183 Unity, 136 e2e,
+  228 screenshots, two byte-identical clean release builds, on-device
+  `--selftest sha`/`vectors` and real-card SeedKeeper identify/login/info/list/
+  temp-generate all passed (2026-12-26).
 - §4.9 UI: hamburger menu on Home/Wallet (Power off, SeedKeeper,
   Settings, About), Power-off page, short/long power-button behaviour,
   New/Load Seed with SeedKeeper, Back up SeedKeeper save, SeedKeeper
@@ -101,12 +107,12 @@ are in `archive/`.
 bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless)
 bash scripts/build-deps.sh
 bash scripts/build-sim.sh
-bash scripts/run-tests.sh                    # 183 Unity + SeedKeeper/nexus5 host tests
+bash scripts/run-tests.sh                    # 183 Unity + crypto KATs + SeedKeeper/nexus5 host tests
 bash scripts/run-sim.sh --shots              # 228 deterministic frames
 PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 136 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
-/init --selftest sha                         # SHA-256 mbedTLS/PSA/fallback vectors
+/init --selftest sha                         # SHA-256/HMAC-SHA1/AES-CBC KATs
 /init --selftest vectors                     # 166 unified vectors on device
 /init --selftest cam                         # camera smoke test
 ```

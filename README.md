@@ -266,7 +266,9 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   image (`build-kernel.sh`, `build-goldfish.sh`, `build-image.sh`),
   pinned-dependency handling, and device helpers in `scripts/dev/`.
 - `artifacts/downloads/` — persistent SHA-256-pinned source archives
-  (LVGL, libwally-core, secp256k1-zkp, mbedTLS, busybox), ignored by git.
+  (LVGL, libwally-core, secp256k1-zkp, busybox), ignored by git.
+  Shared crypto (`components/crypto`: software SHA-256, public-domain SHA-1
+  HMAC-SHA1, libwally `wally_aes` AES-CBC) needs no additional archive.
 
 Build output goes under the selected target root `GOLDFISH_NEXUS_TMP` (default
 `/tmp/goldfish-nexus`) in exactly `artifacts/{build,deps,tests}`.  The target
