@@ -61,6 +61,14 @@ KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-goldfish}"
 # setlocalversion's "+" suffix for non-tagged commits.
 LOCALVERSION=""
 export KBUILD_BUILD_TIMESTAMP KBUILD_BUILD_USER KBUILD_BUILD_HOST LOCALVERSION
+# ccache includes SOURCE_DATE_EPOCH in its cache key.  build-image.sh sets
+# SOURCE_DATE_EPOCH from the outer commit and exports it, so every new outer
+# commit changed the epoch and invalidated every kernel object, even though the
+# kernel only uses it above to compute KBUILD_BUILD_TIMESTAMP (which ccache
+# does not key on; only the version string objects change).  Keep the epoch
+# out of the compiler environment; the parent build-image shell still uses its
+# own SOURCE_DATE_EPOCH for the initramfs and manifest.
+unset SOURCE_DATE_EPOCH
 
 OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-$VARIANT}"
 if [ "$VARIANT" = "dev" ]; then
