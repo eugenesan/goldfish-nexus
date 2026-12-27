@@ -2,9 +2,10 @@
 # Release helper for goldfish-nexus (scripted alternative to the "Release
 # process" steps in docs/build.md).
 #
-#   bash scripts/release.sh prep <version-tag> [--skip-tests]
-#       Preflight trees/pins, host tests/screenshots, create local tag,
-#       run two clean tag-versioned release builds and verify they match.
+#   bash scripts/release.sh prep <version-tag> [--skip-tests] [annotation]
+#       Preflight trees/pins, host tests/screenshots, create local annotated
+#       tag (optional annotation text), run two clean tag-versioned release
+#       builds and verify they match.
 #
 #   bash scripts/release.sh push <version-tag>
 #       Push the already-prepared kernel/goldfish/outer master and local tag
@@ -55,13 +56,23 @@ MODE="$1"
 TAG="$2"
 shift 2
 SKIP_TESTS=0
+ANNOTATION=""
+ANNOTATION_SET=0
 for arg in "$@"; do
     case "$arg" in
         --skip-tests)
             [ "$MODE" = "prep" ] || fail "--skip-tests is only valid with prep"
             SKIP_TESTS=1
             ;;
-        *) fail "unknown argument '$arg'" ;;
+        -*)
+            fail "unknown argument '$arg'"
+            ;;
+        *)
+            [ "$MODE" = "prep" ] || fail "annotation is only valid with prep"
+            [ "$ANNOTATION_SET" = "0" ] || fail "only one annotation text may be given"
+            ANNOTATION="$arg"
+            ANNOTATION_SET=1
+            ;;
     esac
 done
 case "$MODE" in
@@ -193,7 +204,12 @@ do_prep() {
         tag_commit="$(git rev-parse "$TAG^{commit}")"
         [ "$tag_commit" = "$head_commit" ] ||
             fail "tag $TAG already exists at $tag_commit, not HEAD $head_commit"
-        echo "==> reusing existing local tag $TAG at $(git rev-parse --short "$TAG")"
+        if [ "$ANNOTATION_SET" = "1" ]; then
+            echo "==> re-annotating existing local tag $TAG at $(git rev-parse --short "$TAG")"
+            git tag -f -a "$TAG" -m "goldfish-nexus $TAG" -m "$ANNOTATION" >/dev/null
+        else
+            echo "==> reusing existing local tag $TAG at $(git rev-parse --short "$TAG")"
+        fi
     fi
 
     if [ "$SKIP_TESTS" = "0" ]; then
@@ -220,8 +236,13 @@ do_prep() {
     fi
 
     if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-        echo "==> creating local annotated tag $TAG"
-        git tag -a "$TAG" -m "goldfish-nexus $TAG"
+        if [ "$ANNOTATION_SET" = "1" ]; then
+            echo "==> creating local annotated tag $TAG: $ANNOTATION"
+            git tag -a "$TAG" -m "goldfish-nexus $TAG" -m "$ANNOTATION"
+        else
+            echo "==> creating local annotated tag $TAG"
+            git tag -a "$TAG" -m "goldfish-nexus $TAG"
+        fi
         CREATED_TAG=1
     fi
 

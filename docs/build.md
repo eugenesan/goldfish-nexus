@@ -94,7 +94,7 @@ below.  It intentionally does **not** call `scripts/setup-toolchain.sh`;
 install/verify the matching pinned toolchain first (see `Build` above), then:
 
 ```sh
-bash scripts/release.sh prep vX.Y.Z-rc1            # steps 1–2: preflight, local tag, two clean builds + compare
+bash scripts/release.sh prep vX.Y.Z-rc1 [annotation] # steps 1–2: preflight, tagged local build x2 + compare
 bash scripts/release.sh push vX.Y.Z-rc1            # step 3: push prepared source/tag (no toolchain needed)
 bash scripts/release.sh fetch vX.Y.Z-rc1           # step 5: download + checksums + attestations (gh; no build dir needed)
 bash scripts/release.sh verify vX.Y.Z-rc1          # step 6: compare fetched CI assets with local tag build
