@@ -664,16 +664,25 @@ with real cards or funds**; use a later release built from this tree.
   re-closed by the F3 hardening; all G1–G16 remain closed with the follow-up
   mappings above.
 
-### Round-3 re-verification (2026-12-26)
+### Round-3 and round-4 re-verification (2026-12-26)
 
-The final archived review/testing report (`archive/security-test-report-2026-12-26.md`,
-round 3 at outer `b17478a` / goldfish `6c39671` / kernel `19bb92a`) re-verified
-the F4 crash->wipe failsafe (direct reset + lockup detectors, hardware runs
-recorded in §7 and `archive/crash-wipe-analysis-2026-12-26.md`),
+The archived review/testing report (`archive/security-test-report-2026-12-26.md`)
+records round 3 at outer `b17478a` / goldfish `6c39671` / kernel `19bb92a`, which
+re-verified the F4 crash->wipe failsafe (direct reset + lockup detectors,
+hardware runs recorded in §7 and `archive/crash-wipe-analysis-2026-12-26.md`),
 SeedKeeper `/dev/hwrng` session-RNG hardening, the 3 s Vol+ gate, and the
 single-CI-build/local-validation approach.  It reported no new findings; the
 one gap noted is that the external tester's hand-built simulator collected 133
 of the project's 136 e2e cases (the project's full suite passes 136 locally).
+
+The updated report's round 4 at outer `03e9f76` / goldfish `ea633f5` / kernel
+`19bb92a` independently re-verified the mbedTLS/PSA removal and shared
+`components/crypto` facade: the standards-based KAT suite (SHA-256, SHA-1,
+HMAC-SHA1, AES-128-CBC, BIP340 tagged hash), `device_verify` measurement and
+GPT high-byte alias fail-closed check, `unified_sighash` vectors and SeedKeeper
+suites all passed on the new facade, with no new findings.  The report notes the
+remaining gaps (no phone or ARM build in the external harness, no fuzzing) and
+the vendor hardware run recorded in §5.2/G15.
 
 ## 6. Open items / audit notes
 

@@ -5,11 +5,12 @@
 (`eugenesan/goldfish` + the `eugenesan/goldfish-nexus` workshop + the
 `eugenesan/linux-msm8974` kernel, branch `qcom-msm8974-7.3.y-wipe`).
 
-This document records *what was tested and how* across two review rounds, so the
-testing can be understood, repeated, or extended later. The findings themselves
-and their fixes are tracked separately (initial review `G1`–`G16`; follow-up
-`F1`–`F7`). The crash/power-off wipe gap has its own document
-(`goldfish-nexus-crash-wipe-analysis.md`).
+This document records *what was tested and how* across several review rounds, so
+the testing can be understood, repeated, or extended later. The findings
+themselves and their fixes are tracked separately (initial review `G1`–`G16`;
+follow-up `F1`–`F7`). The crash/power-off wipe gap has its own document
+(`goldfish-nexus-crash-wipe-analysis.md`). Round 4 (section 10) records the
+removal of the mbedTLS dependency.
 
 ---
 
@@ -21,9 +22,14 @@ and their fixes are tracked separately (initial review `G1`–`G16`; follow-up
 | 2 — follow-up (F1–F7) | 2026-12-25 | `a809eef` | `6ab7dd7` | `e769008` |
 | 2 — re-verify after fixes | 2026-12-26 | `7583852` | `bf81ab5` | `e769008` (pinned) |
 | 3 — re-verify after crash→wipe + RNG | 2026-12-26 | `b17478a` | `6c39671` | `19bb92a` (pinned) |
+| 4 — re-verify after mbedTLS removal | 2026-12-26 | `03e9f76` | `ea633f5` | `19bb92a` (pinned) |
 
 Round 3 confirmed the crash→wipe failsafe (F4), the SeedKeeper session-RNG
-hardening, and the CI/behaviour changes listed in section 9.
+hardening, and the CI/behaviour changes listed in section 9. Round 4 confirmed
+the crypto-provider migration (mbedTLS/PSA removed, replaced by libwally plus a
+vendored public-domain SHA-1) in section 10. The round-3 branch was later rebased,
+so those changes carry new commit hashes under the round-4 HEADs; the work is the
+same.
 
 The published `v0.6.0-rc0` release (built from `2bf9a34`) was also downloaded
 and unpacked, and the device `aboot` bootloader from
@@ -42,7 +48,8 @@ data stored on the device; the unified-sighash `0x21` handling and the
 - The project targets PlatformIO; its package registry was unreachable here, so
   the simulator, unit tests, and host tests were compiled and linked by hand
   against the project's own sources, using Unity for the unit harness and a
-  prebuilt LVGL/mbedTLS/libwally dependency set.
+  prebuilt LVGL/libwally dependency set (mbedTLS was part of this set through
+  round 3; round 4 removed it — see section 10).
 - No ARM cross-toolchain in round 1, so kernel options were read from the
   Kconfig sources; in round 2 the configuration embedded in the *published
   release kernel image* was extracted and inspected directly.
@@ -219,7 +226,7 @@ table before resolving any name) protects both.
   path was not built here (the vendor reports it hardware-validated).
 - **Screenshot comparison** (228 deterministic screenshots in CI) was not run.
 - **Fuzzing** of the PSBT/UR/address parsers and of upstream or third-party
-  (libwally, mbedTLS, LVGL, quirc, SeedKeeper applet) code.
+  (libwally, LVGL, quirc, SeedKeeper applet) code.
 - **Physical / side-channel / supply-chain** attacks beyond the GPT and
   bootloader-selection logic.
 
@@ -230,7 +237,7 @@ table before resolving any name) protects both.
 1. Clone all three repos at the commits in section 1; point
    `goldfish-nexus/goldfish` at the fork clone; keep the kernel at the pinned
    commit (`components/nexus5/kernel-commit`).
-2. Build the dependency set (libwally, LVGL, mbedTLS for host).
+2. Build the dependency set (libwally, LVGL for host; no mbedTLS from round 4 on).
 3. Unit tests: compile each `firmware/test/test_*` against the app sources with
    Unity; run.
 4. e2e: build the LVGL/X11 simulator; point the pytest suite at it
@@ -283,3 +290,66 @@ Changes made alongside the crash→wipe work, noted for the record:
 None of these introduced new attack surface: the lockup detectors and test
 trigger are local, the hardware RNG only strengthens channel randomness, and the
 battery/power-supply drivers added earlier carry no network path.
+
+---
+
+## 10. Round-4 changes (2026-12-26): mbedTLS removed
+
+The project depended on mbedTLS 3.6.7 for SHA-256, HMAC-SHA1, and AES-CBC. With
+mbedTLS 3.6 LTS ending in March 2027 and the mbedTLS TLS/X.509 side being wound
+down, and with libwally already a core dependency, the crypto provider was
+replaced (goldfish `ea633f5`, nexus `03e9f76`).
+
+### What changed
+
+- A shared facade now lives at `components/crypto` (`crypto_utils.{c,h}`), used by
+  both repos, exposing `crypto_sha256*` (one-shot + streaming), `crypto_hmac_sha1`,
+  and `crypto_aes_cbc_encrypt/decrypt`.
+- **SHA-256**: the facade's self-contained portable software implementation is now
+  the only backend. The `GOLDFISH_USE_PSA` branch and all PSA use were removed.
+- **HMAC-SHA1**: a generic HMAC over a vendored **Steve Reid public-domain SHA-1**
+  (`components/crypto/sha1.c`). This differs from the original plan (which named
+  the mbedTLS Apache-2.0 `sha1.c`); public domain is MIT-compatible and carries no
+  attribution/NOTICE obligation, so it is a cleaner choice.
+- **AES-CBC**: libwally's `wally_aes` raw block (ctaes, constant-time) with manual
+  CBC chaining, no padding, in-place IV update matching `mbedtls_aes_crypt_cbc`.
+  Temporary key material (AES schedule, HMAC ipad/opad, SHA-1 state) is scrubbed.
+- `device_verify.c` and `seedkeeper.c` were repointed from mbedTLS to the facade;
+  `unified_sighash.c` already used `crypto_sha256*` and was unchanged.
+- mbedTLS and PSA were removed from the sources and the build
+  (`CMakeLists.txt`, `build-deps.sh`, `env.sh`, the ARM/host dependency set, and
+  `test_sha256.c`). The only remaining textual mention is `components/crypto/README.md`.
+
+### Verification performed (reproduced, this round)
+
+The migration was proven by provider-independent tests plus re-running the crypto
+consumers on the new facade:
+
+| Check | Result |
+|---|---|
+| Crypto KAT suite (`components/crypto/test/test_crypto.c`): SHA-256, SHA-1, HMAC-SHA1, AES-128-CBC, BIP340 tagged, incl. streaming million-a | pass |
+| `device_verify` measurement on the facade (clean image) | valid hash produced |
+| GPT high-byte alias attack (B2 / F3) on the facade | still fails closed (`ok=0`) |
+| `unified_sighash` unit suite on the facade | pass |
+| `seedkeeper` unit suite (HMAC-SHA1 + AES-CBC path) on the facade | pass |
+
+The vendor additionally reports the suite was run dry (host/simulator) and on real
+hardware. The migration approach was test-first and single-sweep: provider-
+independent KATs and golden fixtures captured from the pre-migration build, run
+green there, then the one-sweep swap, then the identical suite run green — no two
+providers ever linked together.
+
+### Build / release hardening in the same batch
+
+Alongside the crypto work (not security findings, noted for completeness, by
+reading): a pinned complete toolchain dependency closure so apt enforces exact
+versions (`fde2e80`), a `release.sh` prep/push/verify/promote flow (`403c13a`),
+the CI verify split into a `gh` fetch stage and a local verify stage (`4fac757`),
+a release string made independent of git clone depth/tags (`bf2d20a`), and a
+busybox update to 1.38.0 (`6f6065e`). The toolchain-closure pinning in particular
+strengthens the reproducible-build independence discussed in section 9.
+
+**Net:** the mbedTLS dependency and the entire mbedTLS/TF-PSA-Crypto maintenance
+question are gone; the crypto primitives are now libwally plus ~300 lines of
+frozen, public-domain SHA-1/HMAC and a small CBC wrapper, all covered by standard
+known-answer tests.

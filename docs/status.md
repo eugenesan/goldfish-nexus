@@ -142,6 +142,10 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   review (archived report, reviewed outer `b17478a` / goldfish `6c39671` /
   kernel `19bb92a`) confirmed the F4 crash->wipe failsafe, SeedKeeper RNG
   hardening, 3 s startup gate and CI approach with no new findings.
+  Round-4 review (archived report, outer `03e9f76` / goldfish `ea633f5` /
+  kernel `19bb92a`) re-verified the mbedTLS/PSA removal, shared
+  `components/crypto` facade, KAT suite, `device_verify`, SeedKeeper and
+  `unified_sighash` on the new facade with no new findings.
   `v0.6.0-rc0` must not be used with real cards or funds; publish a new
   release from this tree.
   Accepted decisions: XBT/BTC notification sufficient; SeedKeeper treatment
