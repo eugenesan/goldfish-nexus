@@ -58,6 +58,7 @@ static void ui_result(const char *fmt, ...) {
 }
 
 static void ui_cmd_run(char *line) {
+  lv_display_trigger_activity(nullptr);   // scripted commands count as user activity
   char *save = nullptr;
   char *cmd = strtok_r(line, " \t\r\n", &save);
   if (!cmd)
