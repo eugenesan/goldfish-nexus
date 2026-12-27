@@ -10,10 +10,17 @@
 #       Push the already-prepared kernel/goldfish/outer master and local tag
 #       to the remotes.  Does not require the cross toolchain or rerun prep.
 #
+#   bash scripts/release.sh fetch <version-tag>
+#       Download the GitHub pre-release assets into
+#       artifacts/ci-release/<tag>, verify SHA256SUMS and GitHub build
+#       provenance attestations.  Needs gh, but no toolchain or local prep
+#       build dir (can run on a remote host and the directory copied/synced
+#       to the dev machine; override path with GOLDFISH_NEXUS_CI_DIR).
+#
 #   bash scripts/release.sh verify <version-tag>
-#       Download the GitHub pre-release assets, verify checksums/attestations
-#       and compare them with the local tag build saved by prep.
-#       Does not require the cross toolchain.
+#       Using the fetched CI assets and the local tag build saved by prep,
+#       re-check SHA256SUMS and compare image/fingerprints/manifest fields.
+#       Needs no gh and no cross toolchain.
 #
 #   bash scripts/release.sh promote <version-tag>
 #       Clear the GitHub Pre-release flag after local/hardware validation.
@@ -58,8 +65,8 @@ for arg in "$@"; do
     esac
 done
 case "$MODE" in
-    prep|push|verify|promote) ;;
-    *) fail "unknown command '$MODE' (expected prep|push|verify|promote)" ;;
+    prep|push|fetch|verify|promote) ;;
+    *) fail "unknown command '$MODE' (expected prep|push|fetch|verify|promote)" ;;
 esac
 if [[ ! "$TAG" =~ ^(v)?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
     fail "invalid tag '$TAG' (expected v?X.Y.Z or v?X.Y.Z-<suffix>)"
@@ -67,6 +74,7 @@ fi
 [ "$TAG" != "v0.6.0-rc0" ] || fail "v0.6.0-rc0 is withdrawn; use a new version tag"
 
 PREP_DIR="$GOLDFISH_NEXUS_TMP/artifacts/tests/release-prep/$TAG"
+CI_DIR="${GOLDFISH_NEXUS_CI_DIR:-$ROOT/artifacts/ci-release/$TAG}"
 GH_REPO="${GOLDFISH_NEXUS_GH_REPO:-eugenesan/goldfish-nexus}"
 KERNEL_PUSH_REMOTE="${GOLDFISH_NEXUS_KERNEL_PUSH_REMOTE:-eugenesan}"
 CREATED_TAG=0
@@ -101,36 +109,48 @@ verify_prep_artifacts_exist() {
     }
 }
 
-do_verify() {
-    verify_prep_artifacts_exist
-    command -v gh >/dev/null 2>&1 || fail "gh CLI is required for verify"
-    local ci_dir="$PREP_DIR/ci"
-    rm -rf "$ci_dir"
-    mkdir -p "$ci_dir"
-    echo "==> downloading GitHub pre-release $TAG"
-    gh release download "$TAG" --dir "$ci_dir" --clobber
+do_fetch() {
+    command -v gh >/dev/null 2>&1 || fail "gh CLI is required for fetch"
+    rm -rf "$CI_DIR"
+    mkdir -p "$CI_DIR"
+    echo "==> downloading GitHub pre-release $TAG to $CI_DIR"
+    gh release download "$TAG" --dir "$CI_DIR" --clobber
     echo "==> verifying SHA256SUMS"
-    (cd "$ci_dir" && sha256sum -c SHA256SUMS)
+    (cd "$CI_DIR" && sha256sum -c SHA256SUMS)
     echo "==> verifying GitHub build-provenance attestations"
     local f
     for f in goldfish-nexus-release.img goldfish-nexus-release.img.manifest SHA256SUMS; do
-        gh attestation verify "$ci_dir/$f" --repo "$GH_REPO"
+        gh attestation verify "$CI_DIR/$f" --repo "$GH_REPO"
     done
+    echo "release: fetched and verified CI pre-release $TAG"
+    echo "  dir: $CI_DIR"
+    echo "  next (where local prep artifacts exist): bash scripts/release.sh verify $TAG"
+    echo "  (copy/sync $CI_DIR, or set GOLDFISH_NEXUS_CI_DIR to the shared path)"
+}
+
+do_verify() {
+    verify_prep_artifacts_exist
+    [ -d "$CI_DIR" ] || fail "missing fetched CI assets in $CI_DIR; run fetch on a gh-enabled host and copy/sync the directory (or set GOLDFISH_NEXUS_CI_DIR)"
+    [ -f "$CI_DIR/goldfish-nexus-release.img" ] &&
+    [ -f "$CI_DIR/goldfish-nexus-release.img.manifest" ] &&
+    [ -f "$CI_DIR/SHA256SUMS" ] || fail "incomplete fetched CI assets in $CI_DIR; rerun: bash scripts/release.sh fetch $TAG"
+    echo "==> re-checking fetched SHA256SUMS"
+    (cd "$CI_DIR" && sha256sum -c SHA256SUMS)
     echo "==> comparing CI artifact with local tag build"
-    cmp -s "$PREP_DIR/local.img" "$ci_dir/goldfish-nexus-release.img" ||
+    cmp -s "$PREP_DIR/local.img" "$CI_DIR/goldfish-nexus-release.img" ||
         fail "local and CI release images differ"
     if ! diff -u \
         <(python3 "$ROOT/scripts/image-fingerprint.py" "$PREP_DIR/local.img" | sed '1d') \
-        <(python3 "$ROOT/scripts/image-fingerprint.py" "$ci_dir/goldfish-nexus-release.img" | sed '1d'); then
+        <(python3 "$ROOT/scripts/image-fingerprint.py" "$CI_DIR/goldfish-nexus-release.img" | sed '1d'); then
         fail "local and CI image fingerprints differ"
     fi
     if ! diff -u \
         <(manifest_key_fields "$PREP_DIR/local.img.manifest") \
-        <(manifest_key_fields "$ci_dir/goldfish-nexus-release.img.manifest"); then
+        <(manifest_key_fields "$CI_DIR/goldfish-nexus-release.img.manifest"); then
         fail "local and CI manifests differ in commit/toolchain/hash fields"
     fi
     echo "release: CI pre-release matches the local tag build"
-    echo "  image: $ci_dir/goldfish-nexus-release.img"
+    echo "  image: $CI_DIR/goldfish-nexus-release.img"
     echo "  next: hardware-test/deliver manually (fastboot boot/flash), then:"
     echo "        bash scripts/release.sh promote $TAG"
 }
@@ -235,7 +255,8 @@ do_prep() {
     echo "  tag:    $TAG -> $(git rev-parse --short "$TAG") (local only until pushed)"
 
     echo "  next: bash scripts/release.sh push $TAG"
-    echo "        wait for CI, then: bash scripts/release.sh verify $TAG"
+    echo "        wait for CI, then: bash scripts/release.sh fetch $TAG"
+    echo "        on the dev build host: bash scripts/release.sh verify $TAG"
 }
 
 do_push() {
@@ -261,12 +282,15 @@ do_push() {
     git push origin master
     git push origin "$TAG"
     echo "release: pushed; wait for CI, then run:"
+    echo "  bash scripts/release.sh fetch $TAG"
+    echo "  (copy/sync artifacts/ci-release/$TAG to the dev host if needed)"
     echo "  bash scripts/release.sh verify $TAG"
 }
 
 case "$MODE" in
     prep) do_prep ;;
     push) do_push ;;
+    fetch) do_fetch ;;
     verify) do_verify ;;
     promote) do_promote ;;
 esac

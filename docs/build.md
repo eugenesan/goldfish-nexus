@@ -96,16 +96,19 @@ install/verify the matching pinned toolchain first (see `Build` above), then:
 ```sh
 bash scripts/release.sh prep vX.Y.Z-rc1            # steps 1–2: preflight, local tag, two clean builds + compare
 bash scripts/release.sh push vX.Y.Z-rc1            # step 3: push prepared source/tag (no toolchain needed)
-bash scripts/release.sh verify vX.Y.Z-rc1          # steps 5–6: download/verify CI assets, compare with local build
+bash scripts/release.sh fetch vX.Y.Z-rc1           # step 5: download + checksums + attestations (gh; no build dir needed)
+bash scripts/release.sh verify vX.Y.Z-rc1          # step 6: compare fetched CI assets with local tag build
 bash scripts/release.sh promote vX.Y.Z-rc1         # step 7 GitHub Pre-release -> release
 ```
 
 `prep <tag> --skip-tests` skips the host tests/screenshots for a rebuild-only
-rerun.  Only `prep` requires the cross toolchain; `push`, `verify`, and
-`promote` operate on the prepared tag/artifacts and CI release without it.
-The prep step saves the reproducible local candidate and manifest under
-`$GOLDFISH_NEXUS_TMP/artifacts/tests/release-prep/<tag>/local.img(.manifest)`
-for `verify`.  Hardware testing/delivery (`fastboot boot`/`fastboot flash`)
+rerun.  Only `prep` requires the cross toolchain.  `push`, `fetch`, `verify`,
+and `promote` do not; `fetch` needs `gh` and downloads into
+`artifacts/ci-release/<tag>` (or `GOLDFISH_NEXUS_CI_DIR`).  That directory can
+be fetched on a remote gh-enabled host and copied/synced to the dev host
+where `prep` saved the local candidate under
+`$GOLDFISH_NEXUS_TMP/artifacts/tests/release-prep/<tag>/local.img(.manifest)`;
+`verify` then compares the two without requiring `gh` or the toolchain.  Hardware testing/delivery (`fastboot boot`/`fastboot flash`)
 and final hardware validation remain manual.  The detailed manual steps below
 remain the reference and can be followed individually.
 
