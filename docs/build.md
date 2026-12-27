@@ -272,7 +272,11 @@ the manifest.  Deterministic kernel timestamp/user/host, initramfs mtimes
 (`gen_init_cpio -t`), `gzip -9n`, and a fixed kernel release string
 (`CONFIG_LOCALVERSION_AUTO` is disabled and `LOCALVERSION` is explicitly
 empty, so full local trees with tags and CI's depth-1 tagless clone both
-produce `7.3.11-msm8974`) are used for reproducibility.  Host-only Kconfig
+produce `7.3.11-msm8974`) are used for reproducibility.  `build-kernel.sh`
+converts the outer `SOURCE_DATE_EPOCH` into `KBUILD_BUILD_TIMESTAMP` and then
+removes `SOURCE_DATE_EPOCH` from the compiler environment: ccache hashes it,
+so exporting the outer commit's epoch made every outer commit invalidate the
+whole kernel cache instead of just the version-string objects.  Host-only Kconfig
 probes are also pinned (`RUSTC=false`, `BINDGEN=false`, `PAHOLE=false`,
 `PYTHON3=python3 -S`) so a developer's host rustc/lxml/pahole installation
 cannot change the embedded `.config`/IKCONFIG or kernel bytes versus CI; the
