@@ -6,7 +6,7 @@ Persistent project artifacts live here; generated build output does not.
   - SHA-256-pinned third-party source archives fetched by
     `scripts/build-deps.sh` / used by the bare image scripts (LVGL 9.2.2,
     libwally-core f7b0a15, secp256k1-zkp 8e1f96c, mbedTLS 3.6.7,
-    busybox 1.36.1, e2fsprogs 1.47.2);
+    busybox 1.38.0);
   - Upstream Goldfish is *not* mirrored here any more: it lives in the
     `goldfish/` submodule (fork `eugenesan/goldfish`, sparse+blobless via
     `scripts/setup-upstream.sh`).

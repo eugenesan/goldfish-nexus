@@ -167,7 +167,7 @@ copied verbatim from upstream `.github/requirements/platformio.txt`), `artifacts
 | secp256k1-zkp | `8e1f96c20e16bf960be6caec7f3c94acb360cdf2` (libwally submodule) | `4a59dd9f1a05e16ce89d7925fee18dbe86112606c34acd4cfcce9b615f0d08a3` | BlockstreamResearch/secp256k1-zkp (libwally `.gitmodules` + gitlink) |
 | quirc | vendored upstream `f2e4271ae43a15d9263704e07bc86cba5697d74d` | n/a (in `goldfish/firmware/lib/quirc`, ISC) | Upstream vendored |
 | mbedTLS | 3.6.7 | `a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6` | Same archive/hash as kern-nexus; host-static and ARM-static `mbedcrypto` for SeedKeeper secure channel and PSA SHA-256 |
-| busybox | 1.36.1 | `b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314` | Same archive/hash as kern-nexus; static ARM `/bin/sh` in dev initramfs only (release ships no busybox; e2fsprogs pin dropped as unused) |
+| busybox | 1.38.0 | `34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2` | Goldfish-nexus independent pin; static ARM `/bin/sh` in dev initramfs only (release ships no busybox; e2fsprogs pin dropped as unused) |
 | Unity (test only) | PlatformIO registry `throwtheswitch/Unity@^2.6.1` | not pinned in archive cache | Fetched by PlatformIO during first `pio test`; gap noted in `docs/archive/task0-report.md` |
 
 

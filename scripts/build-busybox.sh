@@ -21,7 +21,7 @@ source "$ROOT/scripts/env.sh"
 CLEAN=0
 for arg in "$@"; do case "$arg" in --clean) CLEAN=1 ;; esac; done
 
-VER="${GF_BUSYBOX_VERSION:-1.36.1}"
+VER="${GF_BUSYBOX_VERSION:-1.38.0}"
 URL="https://busybox.net/downloads/busybox-${VER}.tar.bz2"
 SRCROOT="$GOLDFISH_NEXUS_BUILD/busybox-src"
 SRC_DIR="$SRCROOT/busybox-${VER}"
@@ -52,8 +52,8 @@ if [ ! -d "$SRC_DIR" ]; then
     fi
     # Pin the download (only the shipped version; an overridden
     # BUSYBOX_VERSION is the caller's responsibility).
-    if [ "$VER" = "1.36.1" ]; then
-        echo "${GF_BUSYBOX_SHA256:-b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314}  $TARBALL" \
+    if [ "$VER" = "1.38.0" ]; then
+        echo "${GF_BUSYBOX_SHA256:-34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2}  $TARBALL" \
             | sha256sum -c - >/dev/null || {
             echo "busybox: tarball checksum mismatch" >&2; exit 1; }
     fi
