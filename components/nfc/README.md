@@ -39,7 +39,9 @@ Backend contract notes:
 ## goldfish-nexus port
 Copied from kern-nexus `0da2c36`; see `docs/design.md`.  Simulator builds
 use `KERN_NFC_BACKEND_MOCK` by default (`nfc_mock.c`, in-memory virtual
-card, PIN `123456`) with optional live PC/SC (build with
+card, PIN `123456`) preloaded with two BIP39 masterseeds, `Sim seed 12`
+(12 words) and `Sim seed 24` (24 words), so SeedKeeper load and every backup
+flow can be tested without typing a seed; optional live PC/SC (build with
 `scripts/build-sim.sh --pcsc`, then `GOLDFISH_NFC_PCSC=1` at runtime);
 the Nexus 5 device build uses `KERN_NFC_BACKEND_BCM2079X=1` over
 `/dev/bcm2079x`.

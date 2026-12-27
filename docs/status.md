@@ -59,6 +59,15 @@ are in `archive/`.
   24-word seed (24 eight-letter words) is 287 chars with Pad 0 on / 278 off
   and needs 3 sides; most seeds fit 2 sides (240 chars), auto-pad0 fallback
   and red-side warning sim-verified. Sim-verified by 164 e2e tests.
+- Simulator SeedKeeper virtual card preloads two BIP39 masterseeds: `Sim seed
+  12` (all-zero entropy, abandon...about) and `Sim seed 24` (mixed 24-word
+  seed, fits two Standard disk sides), selectable from SeedKeeper load without
+  typing a seed; host+crypto secure-channel test and 164 e2e cover selecting
+  both, hub count/info/delete and save IDs, plus blank-card setup, Change PIN
+  preserving secrets, wrong-current try burn, factory-reset confirmations,
+  cancel/resume, correct-PIN abort, PIN burn/PUK `FF00` wipe and setup again.
+  The virtual card models `setup_done`, PIN/PUK counters and `63Cx`/`9C0C`/
+  `FF00`; `SIM_CONTROL` exposes `mock_blank`, `mock_tries` and `mock_status`.
 - Real SeedKeeper/NFC over BCM2079x: identify/login/info/list and
   stack-level generate verified on a real card; UI hub flows verified
   in the simulator and on device for read-only operations.  First-use

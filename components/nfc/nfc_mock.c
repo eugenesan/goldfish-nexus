@@ -229,6 +229,23 @@ static const uint8_t auth_priv_b[32] = {
     0xef, 0x02, 0x24, 0x46, 0x68, 0x8a, 0xac, 0xce, 0xe0, 0x43};
 #define auth_priv (active_card ? auth_priv_b : auth_priv_a)
 
+static void preload_seed(uint16_t id, const char *label,
+                         const uint8_t *seed, size_t seed_len,
+                         const uint8_t *entropy, size_t entropy_len) {
+  mock_secret_t *s = &card.secrets[card.count++];
+  memset(s, 0, sizeof(*s));
+  s->id = id;
+  s->type = SEEDKEEPER_TYPE_MASTERSEED;
+  s->subtype = SEEDKEEPER_SUBTYPE_BIP39;
+  s->export_rights = SEEDKEEPER_EXPORT_PLAINTEXT_ALLOWED;
+  snprintf(s->label, sizeof(s->label), "%s", label);
+  size_t payload_len = 0;
+  if (seedkeeper_pack_bip39(seed, seed_len, entropy, entropy_len, "",
+                            s->data, sizeof(s->data), &payload_len) != 0)
+    payload_len = 0;
+  s->len = payload_len;
+}
+
 static void mock_init(void) {
   if (card.initialised)
     return;
@@ -247,21 +264,27 @@ static void mock_init(void) {
       0x5a, 0xc4, 0x0b, 0x38, 0x9c, 0xd3, 0x70, 0xd0, 0x86, 0x20, 0x6d,
       0xec, 0x8a, 0xa6, 0xc4, 0x3d, 0xae, 0xa6, 0x69, 0x0f, 0x20, 0xad,
       0x3d, 0x8d, 0x48, 0xb2, 0xd2, 0xce, 0x9e, 0x38, 0xe4};
-  mock_secret_t *s = &card.secrets[0];
-  memset(s, 0, sizeof(*s));
-  s->id = 1;
-  s->type = SEEDKEEPER_TYPE_MASTERSEED;
-  s->subtype = SEEDKEEPER_SUBTYPE_BIP39;
-  s->export_rights = SEEDKEEPER_EXPORT_PLAINTEXT_ALLOWED;
-  snprintf(s->label, sizeof(s->label), "Sim seed");
-  uint8_t entropy[16] = {0};
-  size_t payload_len = 0;
-  seedkeeper_pack_bip39(vector_seed, sizeof(vector_seed), entropy,
-                        sizeof(entropy), "", s->data, sizeof(s->data),
-                        &payload_len);
-  s->len = payload_len;
-  card.count = 1;
-  card.next_id = 2;
+  /* Preloaded 24-word seed (mixed lengths, fits two Standard disk sides):
+   * "grunt spoon bleak can blush warm farm fame country file argue melody
+   *  future version donor best property labor style sign oppose mixture
+   *  air weapon". Its BIP39 entropy and empty-passphrase seed are fixed. */
+  static const uint8_t vector_seed_24[64] = {
+      0xb1, 0x77, 0x74, 0x5c, 0x50, 0x8b, 0xa7, 0xa6, 0xdd, 0x6d, 0xbd, 0xcc,
+      0xa9, 0xe3, 0xe7, 0x25, 0xbb, 0xdf, 0x5d, 0x62, 0xcf, 0xc3, 0xe3, 0x04,
+      0xbf, 0x36, 0xcb, 0x90, 0x25, 0xcf, 0x58, 0x1a, 0x11, 0xe7, 0x6c, 0xc9,
+      0x88, 0x40, 0x28, 0xca, 0x01, 0xbd, 0x13, 0x7e, 0x00, 0x30, 0x1d, 0x8d,
+      0x6d, 0x0d, 0xdc, 0xb3, 0x98, 0xd7, 0x42, 0xd2, 0x23, 0x23, 0xa3, 0xa2,
+      0x56, 0xff, 0x68, 0x56};
+  static const uint8_t entropy_24[32] = {
+      0x67, 0x3a, 0x50, 0x5e, 0x10, 0x71, 0x89, 0xee, 0x54, 0xca, 0x93, 0x31,
+      0x0a, 0xc4, 0x2e, 0x45, 0x45, 0xe9, 0xe5, 0x90, 0x50, 0xaa, 0xac, 0x6f,
+      0x8b, 0x5f, 0x64, 0x29, 0xb9, 0x1c, 0x81, 0x5f};
+  uint8_t entropy_12[16] = {0};
+  preload_seed(1, "Sim seed 12", vector_seed, sizeof(vector_seed),
+               entropy_12, sizeof(entropy_12));
+  preload_seed(2, "Sim seed 24", vector_seed_24, sizeof(vector_seed_24),
+               entropy_24, sizeof(entropy_24));
+  card.next_id = 3;
 }
 
 void kern_nfc_mock_reset(void) {
