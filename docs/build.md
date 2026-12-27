@@ -269,7 +269,10 @@ A manifest is written only by `--clean` builds and records full
 outer/goldfish/kernel commit IDs, kernel config variant, `SOURCE_DATE_EPOCH`
 and toolchain identity/versions (gcc/ld/make/python); non-clean builds skip
 the manifest.  Deterministic kernel timestamp/user/host, initramfs mtimes
-(`gen_init_cpio -t`) and `gzip -9n` are used for reproducibility.  For a
+(`gen_init_cpio -t`), `gzip -9n`, and a fixed kernel release string
+(`CONFIG_LOCALVERSION_AUTO` is disabled and `LOCALVERSION` is explicitly
+empty, so full local trees with tags and CI's depth-1 tagless clone both
+produce `7.3.11-msm8974`) are used for reproducibility.  For a
 reproducible release check use `bash scripts/setup-toolchain.sh` (or an
 environment matching the manifest toolchain) and
 `bash scripts/build-image.sh --clean --release` (ccache is used normally).

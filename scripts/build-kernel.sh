@@ -55,7 +55,12 @@ export SOURCE_DATE_EPOCH LC_ALL=C
 KBUILD_BUILD_TIMESTAMP="${KBUILD_BUILD_TIMESTAMP:-$(date -u -d "@$SOURCE_DATE_EPOCH" '+%a %b %d %H:%M:%S UTC %Y' 2>/dev/null || echo "@$SOURCE_DATE_EPOCH")}"
 KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-goldfish}"
 KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-goldfish}"
-export KBUILD_BUILD_TIMESTAMP KBUILD_BUILD_USER KBUILD_BUILD_HOST
+# Keep the kernel release string independent of git history/tags: CI clones the
+# kernel shallow (no tags) while local dev trees have full history; with
+# CONFIG_LOCALVERSION_AUTO off, an explicitly set LOCALVERSION also suppresses
+# setlocalversion's "+" suffix for non-tagged commits.
+LOCALVERSION=""
+export KBUILD_BUILD_TIMESTAMP KBUILD_BUILD_USER KBUILD_BUILD_HOST LOCALVERSION
 
 OUT="${OUT:-$GOLDFISH_NEXUS_BUILD/ko-$VARIANT}"
 if [ "$VARIANT" = "dev" ]; then
@@ -136,6 +141,9 @@ for opt in CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=1; do
         echo "build-kernel: required kernel option $opt is not set in $OUT/.config" >&2
         exit 1; }
 done
+grep -qx '# CONFIG_LOCALVERSION_AUTO is not set' "$OUT/.config" || {
+    echo "build-kernel: CONFIG_LOCALVERSION_AUTO must be disabled for reproducible kernel version strings" >&2
+    exit 1; }
 if [ "$VARIANT" = "release" ]; then
     grep -qx "# CONFIG_QCOM_RAM_WIPE_TEST_TRIGGER is not set" "$OUT/.config" || {
         echo "build-kernel: release build must not enable the wipe test trigger" >&2
