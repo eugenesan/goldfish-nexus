@@ -15,7 +15,7 @@ are in `archive/`.
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified; camera/SeedKeeper/battery and recovery delivery/power-off hardware-validated; see `security.md` §7) |
-| host baseline | 183 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5 host suites, 140 e2e tests, 228 deterministic screenshot frames |
+| host baseline | 184 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5 host suites, 147 e2e tests, 228 deterministic screenshot frames |
 
 ## What works
 
@@ -23,7 +23,7 @@ are in `archive/`.
   the Nexus 5 (PID 1 supervisor, wipe-on-power-off, serial shells).
 - Crypto migration (`components/crypto`): mbedTLS/PSA removed; shared
   software SHA-256, public-domain SHA-1 HMAC-SHA1 and libwally `wally_aes`
-  AES-CBC; host KATs + golden `device_verify` digests, 183 Unity, 140 e2e,
+  AES-CBC; host KATs + golden `device_verify` digests, 184 Unity, 147 e2e,
   228 screenshots, two byte-identical clean release builds, on-device
   `--selftest sha`/`vectors` and real-card SeedKeeper identify/login/info/list/
   temp-generate all passed (2026-12-26).
@@ -37,6 +37,23 @@ are in `archive/`.
   edits; completing the list opens it scrolled to the end with the seed
   fingerprint beside an Accept button (no auto-load); the scrollable hint
   chip strip sits above the keyboard and the checksum hint text is gone.
+- Backup -> Disk: MicroSeed standard (`NN word`, spaces counted in the
+  60-char rows; Pad 0 off drops leading zeros) and compact (first 4 letters
+  with gray word numbers) views, Standard as one full-width `mono_22` line
+  per word with a fixed number column (aligned with Pad 0 off too) and
+  Compact as two-column `mono_22` 4-letter cells with fixed gray number column
+  and visible space, tapping a word toggles a green written bubble (RAM
+  bitmask; one custom-drawn label per cell keeps LVGL heap use low), Layout/
+  Rows/Pad 0/Spread in a three-dot menu (Spread Yes evenly across minimum
+  sides/rows, Spread No packs rows to capacity), automatic Pad 0 off retry
+  when Standard would need a third side, third+ sides drawn in red (red header
+  and word text) as a warning, gray rounded row headers with black
+  `Side x/y · Row a/b` left and `n/60` right in the word font, all sides in
+  one scrollable list and the offline warning; secret labels stay in wiped
+  static buffers. Whole BIP-39 word set verified max 8 letters: worst valid
+  24-word seed (24 eight-letter words) is 287 chars with Pad 0 on / 278 off
+  and needs 3 sides; most seeds fit 2 sides (240 chars), auto-pad0 fallback
+  and red-side warning sim-verified. Sim-verified by 147 e2e tests.
 - Real SeedKeeper/NFC over BCM2079x: identify/login/info/list and
   stack-level generate verified on a real card; UI hub flows verified
   in the simulator and on device for read-only operations.  First-use
@@ -113,9 +130,9 @@ are in `archive/`.
 bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless)
 bash scripts/build-deps.sh
 bash scripts/build-sim.sh
-bash scripts/run-tests.sh                    # 183 Unity + crypto KATs + SeedKeeper/nexus5 host tests
+bash scripts/run-tests.sh                    # 184 Unity + crypto KATs + SeedKeeper/nexus5 host tests
 bash scripts/run-sim.sh --shots              # 228 deterministic frames
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 136 e2e
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 147 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
 /init --selftest sha                         # SHA-256/HMAC-SHA1/AES-CBC KATs
@@ -168,8 +185,8 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   Kernel branch rebased onto stable v7.3.11; goldfish firmware rebased onto
   upstream v0.6.0 (scanner outline + Seed ready Test backup/Use now adopted).
   Device smoke-test passed before the follow-up fixes (7.3.11 uname, SHA-256
-  self-test 0 failures, 166/166 unified vectors, GPT verify ok).  183 Unity,
-  136 e2e, 228 deterministic screenshots.  Reproducible release builds after
+  self-test 0 failures, 166/166 unified vectors, GPT verify ok).  184 Unity,
+  147 e2e, 228 deterministic screenshots.  Reproducible release builds after
   both rebases verified 2026-12-25; after the lockup-recovery, hardware-RNG,
   toolchain-config and 3 s-gate changes two clean builds verified 2026-12-26
   (`9410600a…`, full `9410600a293fb42b114d69179cd42362a47118a8dfad154f24733bf32496dd36`, logical words `term also tip divorce`, outer
