@@ -15,7 +15,7 @@ are in `archive/`.
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified; camera/SeedKeeper/battery and recovery delivery/power-off hardware-validated; see `security.md` §7) |
-| host baseline | 184 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5 host suites, 147 e2e tests, 228 deterministic screenshot frames |
+| host baseline | 184 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5 host suites, 148 e2e tests, 228 deterministic screenshot frames |
 
 ## What works
 
@@ -23,7 +23,7 @@ are in `archive/`.
   the Nexus 5 (PID 1 supervisor, wipe-on-power-off, serial shells).
 - Crypto migration (`components/crypto`): mbedTLS/PSA removed; shared
   software SHA-256, public-domain SHA-1 HMAC-SHA1 and libwally `wally_aes`
-  AES-CBC; host KATs + golden `device_verify` digests, 184 Unity, 147 e2e,
+  AES-CBC; host KATs + golden `device_verify` digests, 184 Unity, 148 e2e,
   228 screenshots, two byte-identical clean release builds, on-device
   `--selftest sha`/`vectors` and real-card SeedKeeper identify/login/info/list/
   temp-generate all passed (2026-12-26).
@@ -53,7 +53,12 @@ are in `archive/`.
   static buffers. Whole BIP-39 word set verified max 8 letters: worst valid
   24-word seed (24 eight-letter words) is 287 chars with Pad 0 on / 278 off
   and needs 3 sides; most seeds fit 2 sides (240 chars), auto-pad0 fallback
-  and red-side warning sim-verified. Sim-verified by 147 e2e tests.
+  and red-side warning sim-verified. Sim-verified by 148 e2e tests.
+- Simulator SeedKeeper virtual card preloads two BIP39 masterseeds: `Sim seed
+  12` (all-zero entropy, abandon...about) and `Sim seed 24` (mixed 24-word
+  seed, fits two Standard disk sides), selectable from SeedKeeper load without
+  typing a seed; host+crypto secure-channel test and 148 e2e cover selecting
+  both, hub count/info/delete and save IDs.
 - Real SeedKeeper/NFC over BCM2079x: identify/login/info/list and
   stack-level generate verified on a real card; UI hub flows verified
   in the simulator and on device for read-only operations.  First-use
@@ -138,7 +143,7 @@ bash scripts/build-deps.sh
 bash scripts/build-sim.sh
 bash scripts/run-tests.sh                    # 184 Unity + crypto KATs + SeedKeeper/nexus5 host tests
 bash scripts/run-sim.sh --shots              # 228 deterministic frames
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 147 e2e
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 148 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
 /init --selftest sha                         # SHA-256/HMAC-SHA1/AES-CBC KATs
@@ -192,7 +197,7 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   upstream v0.6.0 (scanner outline + Seed ready Test backup/Use now adopted).
   Device smoke-test passed before the follow-up fixes (7.3.11 uname, SHA-256
   self-test 0 failures, 166/166 unified vectors, GPT verify ok).  184 Unity,
-  147 e2e, 228 deterministic screenshots.  Reproducible release builds after
+  148 e2e, 228 deterministic screenshots.  Reproducible release builds after
   both rebases verified 2026-12-25; after the lockup-recovery, hardware-RNG,
   toolchain-config and 3 s-gate changes two clean builds verified 2026-12-26
   (`9410600a…`, full `9410600a293fb42b114d69179cd42362a47118a8dfad154f24733bf32496dd36`, logical words `term also tip divorce`, outer
