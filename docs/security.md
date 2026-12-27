@@ -673,7 +673,7 @@ hardware runs recorded in §7 and `archive/crash-wipe-analysis-2026-12-26.md`),
 SeedKeeper `/dev/hwrng` session-RNG hardening, the 3 s Vol+ gate, and the
 single-CI-build/local-validation approach.  It reported no new findings; the
 one gap noted is that the external tester's hand-built simulator collected 133
-of the project's 147 e2e cases (the project's full suite passes 147 locally).
+of the project's 148 e2e cases (the project's full suite passes 148 locally).
 
 The updated report's round 4 at outer `03e9f76` / goldfish `ea633f5` / kernel
 `19bb92a` independently re-verified the mbedTLS/PSA removal and shared

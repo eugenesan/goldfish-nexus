@@ -136,7 +136,7 @@ bash scripts/build-sim.sh           # build simulator -> /tmp/goldfish-nexus/art
 bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (228 PPMs)
 bash scripts/run-tests.sh           # 184 Unity tests + SeedKeeper/nexus5 host suites
 PYTHON=$(bash scripts/setup-e2e.sh) \
-  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 147 e2e tests against the project sim
+  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 148 e2e tests against the project sim
 
 # Nexus 5 dev image (built from the kernel branch linked above)
 bash scripts/build-image.sh --dev

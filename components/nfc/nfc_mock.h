@@ -14,9 +14,10 @@ extern "C" {
  * real SeedKeeper stack and Goldfish's card UI run headlessly without a
  * PC/SC reader or card.
  *
- * Card defaults: PIN "123456" (override GOLDFISH_NFC_MOCK_PIN), one
- * preloaded 12-word BIP39 Masterseed (all-zero entropy, label "Sim seed"),
- * 5 PIN tries. */
+ * Card defaults: PIN "123456" (override GOLDFISH_NFC_MOCK_PIN), two
+ * preloaded BIP39 Masterseeds: "Sim seed 12" (all-zero entropy,
+ * abandon...about) and "Sim seed 24" (mixed 24-word test seed), 5 PIN
+ * tries. */
 #include "nfc_backend.h"
 
 #if defined(KERN_NFC_BACKEND_MOCK)

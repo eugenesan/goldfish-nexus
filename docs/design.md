@@ -83,7 +83,7 @@ in `camera.md`; historical reports in `archive/`.
   the checkout itself, e.g. `GOLDFISH_NEXUS_TMP=.`); SHA-256-pinned
   downloads in the checkout's `artifacts/downloads/`.  Host baseline
   (see `status.md`): 184 Unity unit tests plus SeedKeeper/nexus5 host
-  suites, 147 e2e tests, 228 screenshot frames.
+  suites, 148 e2e tests, 228 screenshot frames.
 
 ## Upstream snapshot
 
@@ -190,7 +190,7 @@ goldfish-nexus deviations are listed here.
 |---|---|---|
 | `components/nfc/{CMakeLists.txt,Kconfig,nfc_bcm2079x.c,nfc_nci.c,nfc_nci_internal.h,nfc_pcsc.c,README.md}` | Copied verbatim | Nexus 5 BCM2079x transport, NCI/ISO-DEP protocol, PC/SC host backend |
 | `components/nfc/{nfc.c,nfc.h,nfc_backend.h}` | `nfc.h`/`nfc_backend.h` wrapped in `extern "C"`; `nfc.c` adds `KERN_NFC_BACKEND_MOCK` default backend with optional PC/SC when `GOLDFISH_NFC_PCSC=1`; `nfc_backend.h` declares `kern_nfc_mock_ops` | Simulator virtual card default; PC/SC live host test via env; C++ UI links C ABI |
-| `components/nfc/{nfc_mock.c,nfc_mock.h,esp_log.h}` | New/borrowed simulator-only mock card backend and logging stub (not in kern-nexus); two cards (distinct authentikey), fault injection (delay, post-login/next-APDU drop + swap, 0x81 replay, per-card PIN/save/delete counters) | Deterministic headless SeedKeeper UI/sim tests (PIN default `123456`, zero-entropy 12-word seed) and G1/G2/G3 worker regressions |
+| `components/nfc/{nfc_mock.c,nfc_mock.h,esp_log.h}` | New/borrowed simulator-only mock card backend and logging stub (not in kern-nexus); two cards (distinct authentikey), two preloaded BIP39 masterseeds (`Sim seed 12`, zero-entropy 12 words; `Sim seed 24`, mixed 24-word test seed), fault injection (delay, post-login/next-APDU drop + swap, 0x81 replay, per-card PIN/save/delete counters) | Deterministic headless SeedKeeper UI/sim tests (PIN default `123456`) and G1/G2/G3 worker regressions; test all backup flows for 12- and 24-word seeds without typing them |
 | `components/seedkeeper/{seedkeeper.c,seedkeeper.h,seedkeeper_transport.h,CMakeLists.txt,README.md,test/test_seedkeeper*.c}` | `seedkeeper.c` copied verbatim plus secure-channel auth fixes (`0xAD` live check, cancel/scrub); headers wrapped in `extern "C"`; test `Makefile` variables renamed `KERN_NEXUS_*` → `GOLDFISH_NEXUS_*`; secure channel built on by default (`SEEDKEEPER_SECURE_CHANNEL=1`) for sim/device, legacy make tests keep `=0` (live check stubbed) | C ABI for Goldfish C++ UI; per-project target roots; secure card requirement |
 | `components/seedkeeper/seedkeeper_ecdh.{c,h}`, `seedkeeper_random.h` | Renamed from `components/goldfish/kern_wally.*`: raw secp256k1 ECDH x-coordinate helper for the SeedKeeper applet secure channel (libwally's `wally_ecdh()` hashes the point, the applet needs raw x).  Session/blinding randomness now reads `/dev/hwrng` (target only, fail-closed) or `/dev/urandom` on host/sim, never seed entropy.  Upstream Goldfish has no SeedKeeper stack and no ESP allocator wrapper to carry over | Semantic naming; hardware RNG for session crypto; no RNG added for seeds |
 | `components/camera/*` | Copied from kern-nexus except: `fw/cpp_firmware_v1_2_0.fw` dropped; `camd.c` quiesce grace window shortened 15 s -> 1 s; 3.4 transport branches kept only where shared source still has them | Linux 7.3 uses the mainline V4L2/CAMSS RAW backend only (no CPP firmware); idle quiesce must stop streaming promptly for power/heat |
