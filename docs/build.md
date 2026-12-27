@@ -276,7 +276,10 @@ produce `7.3.11-msm8974`) are used for reproducibility.  Host-only Kconfig
 probes are also pinned (`RUSTC=false`, `BINDGEN=false`, `PAHOLE=false`,
 `PYTHON3=python3 -S`) so a developer's host rustc/lxml/pahole installation
 cannot change the embedded `.config`/IKCONFIG or kernel bytes versus CI; the
-kernel build hard-fails if those probe outputs leak into `.config`.  For a
+kernel build hard-fails if those probe outputs leak into `.config`.  Kernel
+source/output paths are also mapped in debug info (`/kernel`, `/build`) so the
+linker's `--build-id=sha1` (which hashes those sections) is identical across
+checkout paths.  For a
 reproducible release check use `bash scripts/setup-toolchain.sh` (or an
 environment matching the manifest toolchain) and
 `bash scripts/build-image.sh --clean --release` (ccache is used normally).

@@ -81,10 +81,15 @@ JOBS="${JOBS:-$(nproc)}"
 # probes so local (rustc/lxml present) and CI (different/absent tools) embed the
 # same .config/IKCONFIG and produce byte-identical kernels.  python3 -S is fine
 # here: build helpers only need stdlib (this config has LTO off).
+# Also map the source/output paths in debug info: vmlinux is linked with
+# --build-id=sha1, which hashes the debug sections, so absolute build paths
+# would otherwise change the kernel even when all loadable code is identical.
+KCFLAGS="-ffile-prefix-map=$KERNEL_TREE=/kernel -ffile-prefix-map=$OUT=/build"
 MAKE_ARGS=(-C "$KERNEL_TREE" O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS"
            CC="${CC:-${CCACHE_BIN}${CROSS}gcc}"
            HOSTCC="${HOSTCC:-${CCACHE_BIN}gcc}"
-           RUSTC=false BINDGEN=false PAHOLE=false "PYTHON3=python3 -S")
+           RUSTC=false BINDGEN=false PAHOLE=false "PYTHON3=python3 -S"
+           KCFLAGS="$KCFLAGS" KAFLAGS="$KCFLAGS")
 
 if [ "$CLEAN" = "1" ]; then
     gf_clean_target "$OUT"
