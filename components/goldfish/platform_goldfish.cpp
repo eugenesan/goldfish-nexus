@@ -147,6 +147,9 @@ static int ae_peg_count;
 static int64_t ae_changed_at;
 static int64_t ae_warmup_until;
 static bool ae_started;
+static bool g_sweeping;
+static bool g_start_refocus;
+static int64_t g_ae_hold_until;
 
 static int64_t mono_ms(void) {
   struct timespec ts;
@@ -596,7 +599,7 @@ static bool cam_read_latest(bool new_only) {
   struct shm_frame_hdr *h = (struct shm_frame_hdr *)g_shm;
   for (int attempt = 0; attempt < 3; attempt++) {
     uint32_t seq;
-    uint32_t w, hh, ysz, fseq;
+    uint32_t w, hh, ysz, fseq, sweeping;
     uint64_t pub;
     do {
       seq = h->seq;
@@ -607,9 +610,11 @@ static bool cam_read_latest(bool new_only) {
       hh = h->h;
       ysz = h->y_size;
       fseq = h->frame_seq;
+      sweeping = h->sweeping;
       pub = h->pub_ns;
       __sync_synchronize();
     } while ((seq & 1) || seq != h->seq);
+    g_sweeping = sweeping != 0;
     if (!g_shm_first) {
       g_first_seq = fseq;
       g_shm_first = true;
@@ -805,6 +810,8 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
     g_connected_once = false;
     g_start_ms = (int)mono_ms();
     g_cam_err[0] = 0;
+    g_sweeping = false;
+    g_start_refocus = true;
   }
   if (camd_connect() != 0)
     return nullptr;
@@ -824,9 +831,19 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
   g_cam_err[0] = 0;
   g_ever_frame = true;
   g_last_frame_ms = (int)mono_ms();
+  if (g_start_refocus) {
+    /* A reused camd keeps the focus of the previous page; ask for a full
+     * sweep when a scan page starts so a close-held page is sharp.  While
+     * the sweep runs, camd reports sweeping=1 and AE below holds still. */
+    g_start_refocus = false;
+    uint8_t r = 'R';
+    g_ae_hold_until = mono_ms() + 300;
+    (void)camd_frame_cmd(&r, 1);
+  }
   if (!ae_started)
     ae_start();
-  ae_step(g_raw, (size_t)g_raw_w * (size_t)g_raw_h);
+  if (!g_sweeping && mono_ms() >= g_ae_hold_until)
+    ae_step(g_raw, (size_t)g_raw_w * (size_t)g_raw_h);
   if (g_raw_w == g_raw_h) {
     /* Mainline square frame: hand the raw sensor-orientation frame to the
      * caller (native preview blit rotates/crops it; quirc is orientation
@@ -876,11 +893,16 @@ bool platform_camera_preview_present(const uint8_t *frame, int width,
 
 const char *platform_camera_error() { return g_cam_err[0] ? g_cam_err : nullptr; }
 
+bool platform_camera_sweeping() { return g_sweeping; }
+
 void platform_camera_stop() {
   bsp_display_native_preview_set(false);
   g_cam_started = false;
   g_connected_once = false;
   ae_started = false;
+  g_sweeping = false;
+  g_start_refocus = false;
+  g_ae_hold_until = 0;
   if (g_camd_fd >= 0) {
     close(g_camd_fd);
     g_camd_fd = -1;
@@ -954,6 +976,7 @@ void platform_camera_trigger() {
    * controller immediately (skip warmup/settle/lock so a large scene change
    * is measured on the next frames). */
   uint8_t r = 'R';
+  g_ae_hold_until = mono_ms() + 300;
   (void)camd_frame_cmd(&r, 1);
   ae_locked = 0;
   ae_side = 0;
@@ -990,7 +1013,41 @@ bool platform_battery_state(int *percent, bool *charging) {
 
 bool platform_charger_connected() { return bsp_pmic_is_vbus_present(); }
 
-bool platform_camera_still_average() { return false; }
+bool platform_camera_still_average() {
+  if (!g_still_held || !g_raw) return false;
+  /* Only when AE is at its highest gain: with headroom left, one frame is
+   * clean enough and the sharper bands still help. */
+  if (ae_gain < AE_GAIN_MAX - 8) return false;
+  size_t still_n = (size_t)PREV_W * PREV_H;
+  unsigned long sum = 0;
+  int n = 0;
+  for (size_t i = 0; i < still_n; i += 7, n++) sum += g_still[i];
+  int mean = n ? (int)(sum / (unsigned long)n) : 0;
+  if (mean <= 0) return false;
+  int want = (130 * 130) / (mean * mean);
+  if (want < 2) return false;
+  if (want > 8) want = 8;
+  uint8_t *scratch = g_still + still_n;
+  int k = 1;
+  int64_t deadline = mono_ms() + 900;
+  for (int tries = 0; k < want && tries < want * 8 && mono_ms() < deadline; tries++) {
+    if (!cam_read_latest(true)) {
+      usleep(10000);
+      continue;
+    }
+    bool old_zoom = g_zoom;
+    g_zoom = false;
+    render_view_rows(scratch, PREV_W, PREV_H, 0, PREV_H, 4);
+    g_zoom = old_zoom;
+    k++;
+    for (size_t i = 0; i < still_n; i++) {
+      int d = (int)scratch[i] - (int)g_still[i];
+      g_still[i] = (uint8_t)((int)g_still[i] +
+                             (d >= 0 ? (d + k / 2) / k : (d - k / 2) / k));
+    }
+  }
+  return k > 1;
+}
 
 // ---------------------------------------------------------------- UI hooks
 void platform_backlight(int percent) {

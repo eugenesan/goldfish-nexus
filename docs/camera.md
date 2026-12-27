@@ -48,9 +48,28 @@ target 180; short cap `0x0600`, Scan-seed long cap `0x09c8` for held
 still pictures, luma/gain ordering and settle/lock hysteresis).
 Tapping the preview requests a camd autofocus sweep ('R') and restarts
 AE; the zoom chip toggles the centre-half preview crop (decode still
-sees the full square).  Written-word reading uses
-`platform_camera_still()` (240x180) plus `platform_camera_band()`
-480x360 strips, unchanged from the Goldfish board contract.
+sees the full square).  Entering a scan page also requests a full
+refocus, because a reused camd keeps the previous page's focus (a QR
+page can leave the lens focused far when the user then holds a page
+close).  While camd reports `sweeping`, AE is held still so exposure
+changes don't abort the focus sweep; the shutter shows "Focusing" and
+waits for the sweep before the hold-still countdown.
+
+Scan seed's steady detector compares 4x4 block averages of the preview
+with each frame's mean removed, and counts strongly changed blocks, so
+sensor grain and AE brightness steps don't look like hand movement and
+the shutter ring can fill; the three-second cap still takes a picture
+for unsteady hands.  Written-word reading uses `platform_camera_still()`
+(240x180) plus `platform_camera_band()` 480x360 strips, unchanged from
+the Goldfish board contract.
+
+At high analog gain (dim room), the Nexus implements
+`platform_camera_still_average()`: it accumulates 2-8 frames (mean,
+bounded to ~0.9s) into the 240x180 still, and the page reader cuts
+strips from that averaged still instead of the noisier single-frame
+bands, matching the board's dim-light path.  The capture status changes
+from "Taking picture" to "Words found"/"No words found" so the wait is
+visible.
 
 ## Power
 
