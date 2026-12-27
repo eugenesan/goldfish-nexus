@@ -690,8 +690,10 @@ the vendor hardware run recorded in §5.2/G15.
   third-party crypto/QR libraries (not fuzzed here), and kernel
   drivers/camera stack.  Hardware/physical attacks and upstream build
   authenticity are out of scope.
-- Reproducible release builds are verified locally on two clean builds
-  (`9410600a…`, full `9410600a293fb42b114d69179cd42362a47118a8dfad154f24733bf32496dd36`, logical words `term also tip divorce`, outer
+- Reproducible release builds are verified by comparing a clean local tag
+  build with the CI build (`release.sh prep --two-builds` remains available
+  for optional local repeatability testing).  Earlier local checks verified
+  two clean builds (`9410600a…`, full `9410600a293fb42b114d69179cd42362a47118a8dfad154f24733bf32496dd36`, logical words `term also tip divorce`, outer
   `4b5b4c3`, goldfish `6c39671`, kernel `19bb92a`); GitHub CI
   (`.github/workflows/ci.yml`) builds each release once with ccache enabled
   and pinned Ubuntu snapshot toolchain packages against the pinned kernel
