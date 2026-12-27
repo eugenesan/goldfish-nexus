@@ -71,6 +71,21 @@ bands, matching the board's dim-light path.  The capture status changes
 from "Taking picture" to "Words found"/"No words found" so the wait is
 visible.
 
+## MicroSeed disk reading (not implemented)
+
+The current written-word pipeline assumes a flat page: `page_reader.cpp`
+finds rows of words and cuts rectangular strips, and `word_reader.cpp`
+recognises printed/written word strips (including 4-letter prefixes). A
+stamped circular disk needs a separate reader: circle/ring detection (outer
+and inner concentric rows), orientation/start detection (numbering in
+standard layout, or rotation/sequence scoring for compact since it has no
+marker symbol), polar unwrap into 60-character row images, character/word
+segmentation, and recognition of stamped glyphs — potentially retraining the
+word model on real stamped samples. This is deferred R&D, not part of the
+current release; real compact and standard disk samples with known ground
+truth are needed before choosing between classical segmentation and a
+retrained model.
+
 ## Power
 
 - Duplicate camd `frame_seq` frames are skipped (no re-copy/re-decode).
