@@ -94,7 +94,7 @@ below.  It intentionally does **not** call `scripts/setup-toolchain.sh`;
 install/verify the matching pinned toolchain first (see `Build` above), then:
 
 ```sh
-bash scripts/release.sh prep vX.Y.Z-rc1 [annotation] # steps 1–2: preflight, tagged local build x2 + compare
+bash scripts/release.sh prep vX.Y.Z-rc1 [annotation] # steps 1–2: preflight, tagged local build (+ CI reference)
 bash scripts/release.sh push vX.Y.Z-rc1            # step 3: push prepared source/tag (no toolchain needed)
 bash scripts/release.sh fetch vX.Y.Z-rc1           # step 5: download + checksums + attestations (gh; no build dir needed)
 bash scripts/release.sh verify vX.Y.Z-rc1          # step 6: compare fetched CI assets with local tag build
@@ -102,8 +102,12 @@ bash scripts/release.sh promote vX.Y.Z-rc1         # step 7 GitHub Pre-release -
 ```
 
 `prep <tag> --skip-tests` skips the host tests/screenshots for a rebuild-only
-rerun.  Only `prep` requires the cross toolchain.  `push`, `fetch`, `verify`,
-and `promote` do not; `fetch` needs `gh` and downloads into
+rerun.  `prep` runs one clean tag-versioned release build and saves it as the
+reference for `verify`; `--two-builds` additionally runs a second local clean
+build and requires both images/manifests to match byte-for-byte (optional
+local reproducibility testing).  The release gate is the local tag build vs
+the CI artifact in step 6.  Only `prep` requires the cross toolchain.  `push`,
+`fetch`, `verify`, and `promote` do not; `fetch` needs `gh` and downloads into
 `artifacts/ci-release/<tag>` (or `GOLDFISH_NEXUS_CI_DIR`).  That directory can
 be fetched on a remote gh-enabled host and copied/synced to the dev host
 where `prep` saved the local candidate under
@@ -150,9 +154,12 @@ remain the reference and can be followed individually.
    bash scripts/build-image.sh --clean --release   # version.h derives from the local tag
    python3 scripts/image-fingerprint.py artifacts/goldfish-nexus-release.img
    ```
-   Run the clean release build twice: the two images must match byte-for-byte
-   (ccache stays enabled).  Record the expected image SHA-256 and logical
-   words; these are the reference for the CI comparison in step 6.  Optionally
+   For the release reference, run one clean release build (ccache stays
+   enabled); optionally run it twice (`bash scripts/release.sh prep vX.Y.Z-rc1
+   --two-builds`) as a local reproducibility test when both images must match
+   byte-for-byte.  The required release reproducibility check is the local tag
+   build against CI in step 6.  Record the local image SHA-256 and logical
+   words; these are the reference for the CI comparison.  Optionally
    hardware-check this exact candidate without flashing:
    ```sh
    fastboot boot artifacts/goldfish-nexus-release.img   # hold Vol+ through the 3 s gate
