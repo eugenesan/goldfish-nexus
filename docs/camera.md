@@ -56,12 +56,15 @@ changes don't abort the focus sweep; the shutter shows "Focusing" and
 waits for the sweep before the hold-still countdown.
 
 Scan seed's steady detector compares 4x4 block averages of the preview
-with each frame's mean removed, and counts strongly changed blocks, so
-sensor grain and AE brightness steps don't look like hand movement and
-the shutter ring can fill; the three-second cap still takes a picture
-for unsteady hands.  Written-word reading uses `platform_camera_still()`
-(240x180) plus `platform_camera_band()` 480x360 strips, unchanged from
-the Goldfish board contract.
+with each frame's mean removed, and uses the percentage of strongly changed
+blocks (rather than a raw block count) so sensor grain and AE brightness steps
+don't look like hand movement and the shutter ring can fill; the Nexus target
+also builds `preview_buf` from a 4x4 area average of the native frame instead
+of point sampling, avoiding aliased grain. During a focus sweep the steady
+ring stays empty, but the tap's overall timeout is not reset, so a stuck sweep
+can't leave "Hold still"/"Focusing" up forever.  Written-word reading uses
+`platform_camera_still()` (240x180) plus `platform_camera_band()` 480x360
+strips, unchanged from the Goldfish board contract.
 
 At high analog gain (dim room), the Nexus implements
 `platform_camera_still_average()`: it accumulates 2-8 frames (mean,
