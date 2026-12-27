@@ -42,6 +42,23 @@ are in `archive/`.
   Word list is also in the three-dot menu so the checked list/editor can
   reopen in landscape; Back checks all 24 retained slots before discarding;
   page-reading reset initializes `word_len` to the detected word count.
+- Backup -> Disk: MicroSeed standard (`NN word`, spaces counted in the
+  60-char rows; Pad 0 off drops leading zeros) and compact (first 4 letters
+  with gray word numbers) layouts share one unified single-column display,
+  one full-width `mono_22` word per line in reading order; Compact cuts words
+  to four letters, draws numbers gray, keeps a visible space after the number
+  and counts fixed-width 4-character cells (padded) in `n/60`; tapping a word toggles a green written bubble (RAM
+  bitmask; one custom-drawn label per cell keeps LVGL heap use low), Layout/
+  Rows/Pad 0/Spread in a three-dot menu (Spread Yes evenly across minimum
+  sides/rows, Spread No packs rows to capacity), automatic Pad 0 off retry
+  when Standard would need a third side, third+ sides drawn in red (red header
+  and word text) as a warning, gray rounded row headers with black
+  `Side x/y · Row a/b` left and `n/60` right in the word font, all sides in
+  one scrollable list and the offline warning; secret labels stay in wiped
+  static buffers. Whole BIP-39 word set verified max 8 letters: worst valid
+  24-word seed (24 eight-letter words) is 287 chars with Pad 0 on / 278 off
+  and needs 3 sides; most seeds fit 2 sides (240 chars), auto-pad0 fallback
+  and red-side warning sim-verified. Sim-verified by 164 e2e tests.
 - Real SeedKeeper/NFC over BCM2079x: identify/login/info/list and
   stack-level generate verified on a real card; UI hub flows verified
   in the simulator and on device for read-only operations.  First-use
