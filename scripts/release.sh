@@ -2,10 +2,12 @@
 # Release helper for goldfish-nexus (scripted alternative to the "Release
 # process" steps in docs/build.md).
 #
-#   bash scripts/release.sh prep <version-tag> [--skip-tests] [annotation]
+#   bash scripts/release.sh prep <version-tag> [--skip-tests] [--two-builds] [annotation]
 #       Preflight trees/pins, host tests/screenshots, create local annotated
-#       tag (optional annotation text), run two clean tag-versioned release
-#       builds and verify they match.
+#       tag (optional annotation text), run one clean tag-versioned release
+#       build, and save it for the CI comparison.  --two-builds adds a second
+#       clean local build and checks both are byte-identical (optional local
+#       reproducibility test).
 #
 #   bash scripts/release.sh push <version-tag>
 #       Push the already-prepared kernel/goldfish/outer master and local tag
@@ -56,6 +58,7 @@ MODE="$1"
 TAG="$2"
 shift 2
 SKIP_TESTS=0
+TWO_BUILDS=0
 ANNOTATION=""
 ANNOTATION_SET=0
 for arg in "$@"; do
@@ -63,6 +66,10 @@ for arg in "$@"; do
         --skip-tests)
             [ "$MODE" = "prep" ] || fail "--skip-tests is only valid with prep"
             SKIP_TESTS=1
+            ;;
+        --two-builds)
+            [ "$MODE" = "prep" ] || fail "--two-builds is only valid with prep"
+            TWO_BUILDS=1
             ;;
         -*)
             fail "unknown argument '$arg'"
@@ -250,26 +257,37 @@ do_prep() {
     rm -f "$PREP_DIR/build1.img" "$PREP_DIR/build1.img.manifest" \
           "$PREP_DIR/build2.img" "$PREP_DIR/build2.img.manifest" \
           "$PREP_DIR/local.img" "$PREP_DIR/local.img.manifest"
-    echo "==> clean release build 1/2 (tag $TAG)"
-    bash "$ROOT/scripts/build-image.sh" --clean --release
-    cp -f "$ROOT/artifacts/goldfish-nexus-release.img" "$PREP_DIR/build1.img"
-    cp -f "$ROOT/artifacts/goldfish-nexus-release.img.manifest" "$PREP_DIR/build1.img.manifest"
-    echo "==> clean release build 2/2 (tag $TAG)"
-    bash "$ROOT/scripts/build-image.sh" --clean --release
-    cp -f "$ROOT/artifacts/goldfish-nexus-release.img" "$PREP_DIR/build2.img"
-    cp -f "$ROOT/artifacts/goldfish-nexus-release.img.manifest" "$PREP_DIR/build2.img.manifest"
+    if [ "$TWO_BUILDS" = "1" ]; then
+        echo "==> clean release build 1/2 (tag $TAG)"
+        bash "$ROOT/scripts/build-image.sh" --clean --release
+        cp -f "$ROOT/artifacts/goldfish-nexus-release.img" "$PREP_DIR/build1.img"
+        cp -f "$ROOT/artifacts/goldfish-nexus-release.img.manifest" "$PREP_DIR/build1.img.manifest"
+        echo "==> clean release build 2/2 (tag $TAG)"
+        bash "$ROOT/scripts/build-image.sh" --clean --release
+        cp -f "$ROOT/artifacts/goldfish-nexus-release.img" "$PREP_DIR/build2.img"
+        cp -f "$ROOT/artifacts/goldfish-nexus-release.img.manifest" "$PREP_DIR/build2.img.manifest"
 
-    echo "==> checking reproducible clean builds"
-    cmp -s "$PREP_DIR/build1.img" "$PREP_DIR/build2.img" ||
-        fail "the two clean release builds differ"
-    diff -u <(manifest_key_fields "$PREP_DIR/build1.img.manifest") \
-            <(manifest_key_fields "$PREP_DIR/build2.img.manifest")
-    cp -f "$PREP_DIR/build2.img" "$PREP_DIR/local.img"
-    cp -f "$PREP_DIR/build2.img.manifest" "$PREP_DIR/local.img.manifest"
+        echo "==> checking reproducible clean builds"
+        cmp -s "$PREP_DIR/build1.img" "$PREP_DIR/build2.img" ||
+            fail "the two clean release builds differ"
+        diff -u <(manifest_key_fields "$PREP_DIR/build1.img.manifest") \
+                <(manifest_key_fields "$PREP_DIR/build2.img.manifest")
+        cp -f "$PREP_DIR/build2.img" "$PREP_DIR/local.img"
+        cp -f "$PREP_DIR/build2.img.manifest" "$PREP_DIR/local.img.manifest"
+    else
+        echo "==> clean release build (tag $TAG)"
+        bash "$ROOT/scripts/build-image.sh" --clean --release
+        cp -f "$ROOT/artifacts/goldfish-nexus-release.img" "$PREP_DIR/local.img"
+        cp -f "$ROOT/artifacts/goldfish-nexus-release.img.manifest" "$PREP_DIR/local.img.manifest"
+    fi
     local image_sha words
     image_sha="$(sha256sum "$PREP_DIR/local.img" | awk '{print $1}')"
     words="$(sed -n 's/^  logical words:  //p' "$PREP_DIR/local.img.manifest" | head -1)"
-    echo "release: local tag build is reproducible"
+    if [ "$TWO_BUILDS" = "1" ]; then
+        echo "release: local tag build is reproducible"
+    else
+        echo "release: local tag build ready (local reproducibility: use --two-builds)"
+    fi
     echo "  image:  $PREP_DIR/local.img"
     echo "  sha256: $image_sha"
     echo "  words:  $words"
