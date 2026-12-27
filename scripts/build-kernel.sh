@@ -75,9 +75,16 @@ if [ "${CCACHE_DISABLE:-0}" != "1" ] && command -v ccache >/dev/null 2>&1; then
     CCACHE_BIN="ccache "
 fi
 JOBS="${JOBS:-$(nproc)}"
+# Keep Kconfig output independent of host-only probes: the kernel is C-only
+# (no Rust), but Kconfig still records the host rustc version and hides
+# DRM_MSM_VALIDATE_XML depending on whether python3 can import lxml.  Pin both
+# probes so local (rustc/lxml present) and CI (different/absent tools) embed the
+# same .config/IKCONFIG and produce byte-identical kernels.  python3 -S is fine
+# here: build helpers only need stdlib (this config has LTO off).
 MAKE_ARGS=(-C "$KERNEL_TREE" O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS"
            CC="${CC:-${CCACHE_BIN}${CROSS}gcc}"
-           HOSTCC="${HOSTCC:-${CCACHE_BIN}gcc}")
+           HOSTCC="${HOSTCC:-${CCACHE_BIN}gcc}"
+           RUSTC=false BINDGEN=false PAHOLE=false "PYTHON3=python3 -S")
 
 if [ "$CLEAN" = "1" ]; then
     gf_clean_target "$OUT"
@@ -144,6 +151,20 @@ done
 grep -qx '# CONFIG_LOCALVERSION_AUTO is not set' "$OUT/.config" || {
     echo "build-kernel: CONFIG_LOCALVERSION_AUTO must be disabled for reproducible kernel version strings" >&2
     exit 1; }
+# Guard the host-only Kconfig probes pinned above: otherwise a developer
+# machine with rustc/lxml and a CI runner with different versions embed
+# different .config data (IKCONFIG) and produce different kernel bytes.
+grep -qx 'CONFIG_RUSTC_VERSION=0' "$OUT/.config" || {
+    echo "build-kernel: host rustc probe leaked into .config (RUSTC_VERSION)" >&2
+    exit 1; }
+grep -qx 'CONFIG_PAHOLE_VERSION=0' "$OUT/.config" || {
+    echo "build-kernel: host pahole probe leaked into .config" >&2
+    exit 1; }
+if grep -qx '# CONFIG_DRM_MSM_VALIDATE_XML is not set' "$OUT/.config"; then
+    echo "build-kernel: host python lxml probe leaked into .config (DRM_MSM_VALIDATE_XML)" >&2
+    exit 1
+fi
+
 if [ "$VARIANT" = "release" ]; then
     grep -qx "# CONFIG_QCOM_RAM_WIPE_TEST_TRIGGER is not set" "$OUT/.config" || {
         echo "build-kernel: release build must not enable the wipe test trigger" >&2

@@ -272,7 +272,11 @@ the manifest.  Deterministic kernel timestamp/user/host, initramfs mtimes
 (`gen_init_cpio -t`), `gzip -9n`, and a fixed kernel release string
 (`CONFIG_LOCALVERSION_AUTO` is disabled and `LOCALVERSION` is explicitly
 empty, so full local trees with tags and CI's depth-1 tagless clone both
-produce `7.3.11-msm8974`) are used for reproducibility.  For a
+produce `7.3.11-msm8974`) are used for reproducibility.  Host-only Kconfig
+probes are also pinned (`RUSTC=false`, `BINDGEN=false`, `PAHOLE=false`,
+`PYTHON3=python3 -S`) so a developer's host rustc/lxml/pahole installation
+cannot change the embedded `.config`/IKCONFIG or kernel bytes versus CI; the
+kernel build hard-fails if those probe outputs leak into `.config`.  For a
 reproducible release check use `bash scripts/setup-toolchain.sh` (or an
 environment matching the manifest toolchain) and
 `bash scripts/build-image.sh --clean --release` (ccache is used normally).
