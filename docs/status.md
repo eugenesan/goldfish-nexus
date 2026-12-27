@@ -15,7 +15,7 @@ are in `archive/`.
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified; camera/SeedKeeper/battery and recovery delivery/power-off hardware-validated; see `security.md` §7) |
-| host baseline | 183 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5 host suites, 136 e2e tests, 228 deterministic screenshot frames |
+| host baseline | 183 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5 host suites, 140 e2e tests, 228 deterministic screenshot frames |
 
 ## What works
 
@@ -23,7 +23,7 @@ are in `archive/`.
   the Nexus 5 (PID 1 supervisor, wipe-on-power-off, serial shells).
 - Crypto migration (`components/crypto`): mbedTLS/PSA removed; shared
   software SHA-256, public-domain SHA-1 HMAC-SHA1 and libwally `wally_aes`
-  AES-CBC; host KATs + golden `device_verify` digests, 183 Unity, 136 e2e,
+  AES-CBC; host KATs + golden `device_verify` digests, 183 Unity, 140 e2e,
   228 screenshots, two byte-identical clean release builds, on-device
   `--selftest sha`/`vectors` and real-card SeedKeeper identify/login/info/list/
   temp-generate all passed (2026-12-26).
@@ -31,6 +31,12 @@ are in `archive/`.
   Settings, About), Power-off page, short/long power-button behaviour,
   New/Load Seed with SeedKeeper, Back up SeedKeeper save, SeedKeeper
   maintenance hub, unified sighash `0x21` for segwit ECDSA.
+- Mnemonic editor: Enter words' title opens a scrollable word-slot
+  dropdown with per-row `+` (insert empty before, shift down), `-` (remove,
+  shift up) and tap-to-edit; last-word checksum filtering is recomputed on
+  edits; completing the list opens it scrolled to the end with the seed
+  fingerprint beside an Accept button (no auto-load); the scrollable hint
+  chip strip sits above the keyboard and the checksum hint text is gone.
 - Real SeedKeeper/NFC over BCM2079x: identify/login/info/list and
   stack-level generate verified on a real card; UI hub flows verified
   in the simulator and on device for read-only operations.  First-use
