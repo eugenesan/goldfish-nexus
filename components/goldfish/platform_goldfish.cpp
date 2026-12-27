@@ -2,7 +2,8 @@
 //
 // Camera: reads camd's shared-memory Y8 frame (/tmp/goldfish/frame, seqlock)
 // launched in-process as `goldfish-nexus --camd`; outputs Goldfish's
-// 240x180 scan preview, 240x180 still and 480x360 band view.
+// 240x180 scan preview, 240x180 still and (on target, CAM_ZOOM=4) 960x720
+// band view from the native 1080x1080 frame.
 // Other hooks: pthreads for word_reader, backlight via the BSP, reboot to
 // bootloader via BCB+IMEM, power-off via the borrowed BSP (framebuffer scrub
 // + supervisor exit -> wipe reboot).  Borrowed platform knowledge from

@@ -113,7 +113,10 @@ are in `archive/`.
   scan entry, holds AE during camd AF sweeps, averages dim-light stills,
   and closes `PAGE_FOUND` via the saver/short-power path; hardware
   validation of handwritten-word scanning with the new focus/steady path
-  is pending.
+  is pending.  Target page strips now come from 4x 960x720 bands cut from
+  the native 1080x1080 frame (board/sim keep 2x 480x360), and a shutter
+  tap before the first camera frame starts its countdown from that frame
+  instead of leaving the wait armed/disarmed on the next tap.
 - Settings/About/Analyze Device: RAM-only brightness (default 50%),
   screensaver idle (default 60 s), session timeout (default 300 s,
   wipe + power-off on expiry); About shows version + battery state and

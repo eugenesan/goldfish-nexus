@@ -62,9 +62,14 @@ don't look like hand movement and the shutter ring can fill; the Nexus target
 also builds `preview_buf` from a 4x4 area average of the native frame instead
 of point sampling, avoiding aliased grain. During a focus sweep the steady
 ring stays empty, but the tap's overall timeout is not reset, so a stuck sweep
-can't leave "Hold still"/"Focusing" up forever.  Written-word reading uses
-`platform_camera_still()` (240x180) plus `platform_camera_band()` 480x360
-strips, unchanged from the Goldfish board contract.
+can't leave "Hold still"/"Focusing" up forever.  A shutter tap before the
+camera's first frame is kept armed and starts its countdown from that first
+frame, instead of timing out into "No picture yet" and making the next tap
+disarm.  Written-word reading uses `platform_camera_still()` (240x180) plus
+`platform_camera_band()` strips; the Goldfish board/simulator contract is
+480x360 (CAM_ZOOM=2), while the Nexus target renders 960x720 bands
+(CAM_ZOOM=4) from its native 1080x1080 frame so dense 24-word pages keep
+sharper word strips.
 
 At high analog gain (dim room), the Nexus implements
 `platform_camera_still_average()`: it accumulates 2-8 frames (mean,

@@ -216,7 +216,7 @@ New files in `components/goldfish/`:
   4:3 viewfinder frame at native pixels (1080×810 square -> 90° CW via a
   cache-tiled fast path; non-square 720×540 -> 180°; 2x centre zoom) for the
   app/quirc (preview unstretched, dense QR decode), duplicate frame_seq
-  skipping, 4:3 240×180 still and 480×360 band views, auto-exposure
+  skipping, 4:3 240×180 still and target 4x 960×720 band views (CAM_ZOOM=4; board/sim keep 480×360), auto-exposure
   ported from kern `app_video_camera.c` (E/G commands, p95 target 180;
   short-mode exposure cap 0x0600, scan-seed `platform_camera_long_exposure`
   raises cap to 0x09c8, VTS 0x09D6 on 3.4), manual AE/AF trigger ('R'
