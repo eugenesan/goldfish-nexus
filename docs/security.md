@@ -315,12 +315,14 @@ dev images use `goldfish_bare.autostart=1` and skip the gate):
    a card credential, not a device login.
 7. **Unified sighash `0x21` is for XBT, not BTC.**  Bitcoin (BTC) does not
    accept `0x21`; XBT (eX Bitcoin) uses it as its standard.  The PSBT itself
-   requests it, so review and the sign screen show an explicit warning that
-   the PSBT is not valid on BTC and is likely XBT, and instruct to sign only
-   if that is intended.  The digest has no chain/genesis separation (replay
-   across chains sharing the same transaction/UTXO if another chain adopts
-   0x21).  The XBT/BTC choice is the user's; the explicit review/sign
-   notification is the accepted treatment.  Only segwit-v0 ECDSA is
+   requests it, so the review screen shows an explicit warning that the
+   transaction uses Unified SIGHASH (0x21) and is valid only on XBT (Bitcoin
+   on Blake2b), and instructs to sign only if that is intended.  The Confirm
+   screen keeps the generic "This only signs. Your wallet sends it." footer
+   instead of repeating the warning.  The digest has no chain/genesis
+   separation (replay across chains sharing the same transaction/UTXO if
+   another chain adopts 0x21).  The XBT/BTC choice is the user's; the explicit
+   review notification is the accepted treatment.  Only segwit-v0 ECDSA is
    supported; taproot is not in the signing path.
 8. **Build supply chain / reproducibility.**  Source archives are hash-
    pinned, but PlatformIO toolchains/Unity test dependencies are not fully
@@ -545,8 +547,9 @@ Review and testing record archived at `archive/security-test-report-2026-12-26.m
 - **G11 (scrubs/IPC):** `sk_pin_copy`, export/import stack buffers and SC
   keys/plaintext scrubbed; camera frame/crop use anonymous memfds (no
   `/tmp/goldfish/frame`).
-- **G12 (unified sighash):** explicit XBT-not-BTC warning on review + sign
-  screens (sign only if intended); chain-separation caveat documented.
+- **G12 (unified sighash):** explicit XBT-not-BTC warning on the review
+  screen (not repeated on Confirm; sign only if intended); chain-separation
+  caveat documented.
 - **G13:** transport reactivate hook; header arrays 128; only Masterseed
   secrets offered for load; no label-scan deletion of user secrets.
 - **G14:** manifest only on `--clean` builds; toolchain identity/versions +
@@ -673,7 +676,7 @@ hardware runs recorded in §7 and `archive/crash-wipe-analysis-2026-12-26.md`),
 SeedKeeper `/dev/hwrng` session-RNG hardening, the 3 s Vol+ gate, and the
 single-CI-build/local-validation approach.  It reported no new findings; the
 one gap noted is that the external tester's hand-built simulator collected 133
-of the project's 148 e2e cases (the project's full suite passes 148 locally).
+of the project's 151 e2e cases (the project's full suite passes 151 locally).
 
 The updated report's round 4 at outer `03e9f76` / goldfish `ea633f5` / kernel
 `19bb92a` independently re-verified the mbedTLS/PSA removal and shared

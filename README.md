@@ -41,7 +41,11 @@ Captured from the Nexus 5 dev image (release images share the same UI).
 - SeedKeeper smart card over the phone's NFC (BCM2079x): generate a
   new seed on the card, load/save mnemonics to the card, and a card
   hub (identify, info, list, delete). PIN-first with the secure
-  channel required; any printable 4–16 character PIN.
+  channel required; any printable 4–16 character PIN, hidden by default
+  with an eye button to show characters.
+- Wallet options -> Addresses: browse receive and change addresses with a QR
+  and Prev/Next (active multisig wallet, or single-key on the Network
+  setting, with a TESTNET pill).
 - Device screens: battery indicator, RAM-only Settings (brightness,
   screensaver, session timeout), an About page with battery state,
   Device fingerprint, Recovery (logical) and Boot (logical) hashes
@@ -134,9 +138,9 @@ bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless;
 bash scripts/build-deps.sh          # verify/fetch pinned archives into the checkout
 bash scripts/build-sim.sh           # build simulator -> /tmp/goldfish-nexus/artifacts/build/pio/sim/program
 bash scripts/run-sim.sh --shots     # deterministic headless screenshot flow (228 PPMs)
-bash scripts/run-tests.sh           # 184 Unity tests + SeedKeeper/nexus5 host suites
+bash scripts/run-tests.sh           # 185 Unity tests + SeedKeeper/nexus5 host suites
 PYTHON=$(bash scripts/setup-e2e.sh) \
-  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 148 e2e tests against the project sim
+  PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 151 e2e tests against the project sim
 
 # Nexus 5 dev image (built from the kernel branch linked above)
 bash scripts/build-image.sh --dev
@@ -241,9 +245,10 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   — the card is trusted by the user.  If card-new fails or is cancelled while
   writing, check SeedKeeper secrets and delete any leftover `goldfish-temp`
   temporary secret.
-- Unified sighash `0x21` is shown as `UNIFIED|ALL`; it is for XBT, not BTC,
-  and is the user's choice — sign only when the warning matches your intent.
-  Native segwit only (P2WPKH, `wsh(sortedmulti)`).
+- Unified sighash `0x21` is shown as `UNIFIED|ALL`, with a review warning
+  that it is valid only on XBT (Bitcoin on Blake2b), not BTC; it is the user's
+  choice — sign only when the warning matches your intent. Native segwit only
+  (P2WPKH, `wsh(sortedmulti)`).
 
 ## Project layout
 
