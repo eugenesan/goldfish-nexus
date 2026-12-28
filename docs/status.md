@@ -105,9 +105,22 @@ are in `archive/`.
 - Camera (see `camera.md`): native 1080x1080 preview blitted straight
   to fb0, background native-frame QR decode, AE/AF trigger, written-word
   still/band reading.  User-verified live preview feel; the camera page
-  closes when the screensaver idle timer fires.  Release kernel keeps
-  local `AF_UNIX` sockets for the camera process (`CONFIG_UNIX=y`);
-  release-image camera scanning validated on hardware (2026-12-26).
+  closes when the screensaver idle timer fires (including `Words found`
+  and `Reading words`).  Release kernel keeps local `AF_UNIX` sockets for
+  the camera process (`CONFIG_UNIX=y`); release-image camera scanning
+  validated on hardware (2026-12-26).  Written-word capture now ignores
+  sensor grain/AE steps in the hold-still detector, requests refocus on
+  scan entry, holds AE during camd AF sweeps, averages dim-light stills,
+  and closes `PAGE_FOUND` via the saver/short-power path; hardware
+  validation of handwritten-word scanning is pending.  On the Nexus target
+  a written page is now captured as one or two native frames (a 150ms
+  post-tap settle, sharpest frame kept as the upright 1080x810 preview band),
+  words are found on a 540x405 half-size view and every strip is cut from
+  that same frozen frame; the 150ms shutter no longer resets on movement
+  (and finder-only QR false positives no longer disarm it), the result photo
+  is area-averaged, and off-page noise pieces beyond the columns are dropped.
+  The board/sim keep the still + 2x band path.  Hardware validation of the
+  off-hand fixes is pending.
 - Settings/About/Analyze Device: RAM-only brightness (default 50%),
   screensaver idle (default 60 s), session timeout (default 300 s,
   wipe + power-off on expiry); About shows version + battery state and
