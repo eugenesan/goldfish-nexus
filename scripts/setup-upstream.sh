@@ -21,6 +21,19 @@
 # HTTPS fork URL for this machine (no SSH keys); switch it to
 # git@github.com:eugenesan/goldfish.git + `git submodule sync goldfish`
 # on a machine with SSH access when pushing from there.
+#
+# Fetch refspec note: a fresh clone is single-branch, so origin's fetch
+# refspec is master-only.  If you fetch or push PR topic branches, widen it
+# so origin/<pr-branch> tracking refs exist (--force-with-lease needs them;
+# without it a force push fails with "stale info"):
+#
+#   git -C goldfish config remote.origin.fetch \
+#       '+refs/heads/*:refs/remotes/origin/*'
+#   git -C goldfish fetch origin
+#
+# This script preserves an already-widened origin fetch refspec; only a
+# fresh/empty refspec is left at master-only.  The reminder below is printed
+# after setup so the fix is not lost when setting up a new clone.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -55,8 +68,14 @@ fi
 git -C goldfish remote add upstream "$UPSTREAM_URL" 2>/dev/null ||
     git -C goldfish remote set-url upstream "$UPSTREAM_URL"
 git -C goldfish config remote.upstream.pushurl DISABLED
-git -C goldfish config remote.origin.fetch '+refs/heads/master:refs/remotes/origin/master'
+# A fresh --single-branch clone is master-only.  Do not clobber a refspec the
+# user widened for PR branches; only seed master-only when none is configured.
+if [ -z "$(git -C goldfish config --get-all remote.origin.fetch 2>/dev/null || true)" ]; then
+    git -C goldfish config remote.origin.fetch '+refs/heads/master:refs/remotes/origin/master'
+fi
 git submodule init goldfish >/dev/null 2>&1 || true
 
 echo "setup-upstream: goldfish submodule ready at $(git -C goldfish rev-parse --short HEAD) (gitlink $target)"
+echo "setup-upstream: note: fresh clones fetch origin master-only; for PR branches run:"
+echo "  git -C goldfish config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' && git -C goldfish fetch origin"
 du -sh .git/modules/goldfish goldfish 2>/dev/null || true

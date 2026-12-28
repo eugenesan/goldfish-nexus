@@ -349,4 +349,18 @@ git add goldfish && git commit -m "firmware: bump submodule"   # outer gitlink
 Fork `master` and the outer repo are pushed (SSH remotes in both).
 `.gitmodules` still carries the HTTPS fork URL — flip it to
 `git@github.com:eugenesan/goldfish.git` + `git submodule sync goldfish`
-when convenient.  Full rationale/history: `design.md`.
+when convenient.
+
+Fetch refspec note for PR branches: a fresh single-branch clone leaves
+`origin` fetching only `master`, so `origin/<pr-branch>` tracking refs do not
+exist and `git push --force-with-lease origin <pr-branch>` fails with
+`stale info`.  Widen it once after setup (the setup script preserves an
+already-widened refspec and prints a reminder):
+
+```sh
+git -C goldfish config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+git -C goldfish fetch origin
+git -C goldfish push --force-with-lease origin <pr-branch>
+```
+
+Full rationale/history: `design.md`.
