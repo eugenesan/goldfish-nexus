@@ -31,11 +31,13 @@ are in `archive/`.
   Settings, About), Power-off page, short/long power-button behaviour,
   New/Load Seed with SeedKeeper, Back up SeedKeeper save, SeedKeeper
   maintenance hub, unified sighash `0x21` for segwit ECDSA.
-- Wallet options -> Addresses: browse receive and change addresses with a QR,
-  Prev/Next and Receive/Change tabs.  Uses the loaded multisig wallet when one
-  is in use; otherwise this seed's single-key BIP-84 addresses follow the
-  Network setting, with a TESTNET pill.  Each chain keeps its position while
-  the screen is open; reopening starts at Receive #0.
+- Wallet options -> Addresses: address text and QR share one screen without
+  scrolling on 240x320.  The top title (Receive #n / Change #n) opens a
+  drop-down of address slots 0-19; the three-dot menu selects Receive/Change.
+  Uses the loaded multisig wallet when one is in use; otherwise this seed's
+  single-key BIP-84 addresses follow the Network setting, with an amber
+  TESTNET caption.  Each chain keeps its position while the screen is open;
+  reopening starts at Receive #0.
 - SeedKeeper PIN entry: typed characters start hidden and an eye toggle beside
   the title shows/hides them (borrowed from the Passphrase eye); the screen
   re-enters hidden.
@@ -52,10 +54,10 @@ are in `archive/`.
   chip strip sits above the keyboard and the checksum hint text is gone.
 - Backup -> Disk: MicroSeed standard (`NN word`, spaces counted in the
   60-char rows; Pad 0 off drops leading zeros) and compact (first 4 letters
-  with gray word numbers) views, Standard as one full-width `mono_22` line
-  per word with a fixed number column (aligned with Pad 0 off too) and
-  Compact as two-column `mono_22` 4-letter cells with fixed gray number column
-  and visible space, tapping a word toggles a green written bubble (RAM
+  with gray word numbers) layouts share one unified single-column display,
+  one full-width `mono_22` word per line in reading order; Compact cuts words
+  to four letters, draws numbers gray and keeps a visible space after the
+  number; tapping a word toggles a green written bubble (RAM
   bitmask; one custom-drawn label per cell keeps LVGL heap use low), Layout/
   Rows/Pad 0/Spread in a three-dot menu (Spread Yes evenly across minimum
   sides/rows, Spread No packs rows to capacity), automatic Pad 0 off retry

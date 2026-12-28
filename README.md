@@ -43,9 +43,10 @@ Captured from the Nexus 5 dev image (release images share the same UI).
   hub (identify, info, list, delete). PIN-first with the secure
   channel required; any printable 4–16 character PIN, hidden by default
   with an eye button to show characters.
-- Wallet options -> Addresses: browse receive and change addresses with a QR
-  and Prev/Next (active multisig wallet, or single-key on the Network
-  setting, with a TESTNET pill).
+- Wallet options -> Addresses: address text and QR fit one small screen; the
+  title opens an address-slot drop-down and the three-dot menu switches
+  Receive/Change (active multisig wallet, or single-key on the Network
+  setting, with a TESTNET caption).
 - Device screens: battery indicator, RAM-only Settings (brightness,
   screensaver, session timeout), an About page with battery state,
   Device fingerprint, Recovery (logical) and Boot (logical) hashes
