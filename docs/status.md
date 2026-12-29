@@ -31,6 +31,11 @@ are in `archive/`.
   Settings, About), Power-off page, short/long power-button behaviour,
   New/Load Seed with SeedKeeper, Back up SeedKeeper save, SeedKeeper
   maintenance hub, unified sighash `0x21` for segwit ECDSA.
+- Unified sighash review warning reads "This transaction uses Unified SIGHASH
+  (0x21) and is valid only on XBT (Bitcoin on Blake2b). Sign only if that is
+  your intention."; long `UNIFIED|ALL` topbar pill no longer covers the
+  `Review` title, and Confirm keeps the generic "This only signs. Your wallet
+  sends it." footer instead of repeating the warning.
 - Mnemonic editor: Enter words' title opens a scrollable word-slot
   dropdown that keeps the selected 12/24 slots: per-row `-` removes a word,
   shifts the following words up and leaves an empty slot at the end; per-row

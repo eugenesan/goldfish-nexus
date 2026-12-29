@@ -241,9 +241,10 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   — the card is trusted by the user.  If card-new fails or is cancelled while
   writing, check SeedKeeper secrets and delete any leftover `goldfish-temp`
   temporary secret.
-- Unified sighash `0x21` is shown as `UNIFIED|ALL`; it is for XBT, not BTC,
-  and is the user's choice — sign only when the warning matches your intent.
-  Native segwit only (P2WPKH, `wsh(sortedmulti)`).
+- Unified sighash `0x21` is shown as `UNIFIED|ALL`, with a review warning
+  that it is valid only on XBT (Bitcoin on Blake2b), not BTC; it is the user's
+  choice — sign only when the warning matches your intent. Native segwit only
+  (P2WPKH, `wsh(sortedmulti)`).
 
 ## Project layout
 
