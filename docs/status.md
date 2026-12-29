@@ -31,6 +31,17 @@ are in `archive/`.
   Settings, About), Power-off page, short/long power-button behaviour,
   New/Load Seed with SeedKeeper, Back up SeedKeeper save, SeedKeeper
   maintenance hub, unified sighash `0x21` for segwit ECDSA.
+- Mnemonic editor: Enter words' title opens a scrollable word-slot
+  dropdown that keeps the selected 12/24 slots: per-row `-` removes a word,
+  shifts the following words up and leaves an empty slot at the end; per-row
+  `+` inserts an empty word before its row while the last slot is empty
+  (discarding the trailing empty slot; greyed/disabled when the last word is
+  filled); tap-to-edit; last-word checksum filtering is recomputed on edits; completing the list opens it scrolled to the end with the seed
+  fingerprint beside an Accept button (no auto-load); the scrollable hint
+  chip strip sits above the keyboard and the checksum hint text is gone.
+  Word list is also in the three-dot menu so the checked list/editor can
+  reopen in landscape; Back checks all 24 retained slots before discarding;
+  page-reading reset initializes `word_len` to the detected word count.
 - Real SeedKeeper/NFC over BCM2079x: identify/login/info/list and
   stack-level generate verified on a real card; UI hub flows verified
   in the simulator and on device for read-only operations.  First-use
