@@ -7,7 +7,7 @@
 #
 #   bash scripts/build-upstream-firmware.sh [REF] [--env ENV] [--clean]
 #
-# REF defaults to upstream/unified-sighash (local fork branch);
+# REF defaults to upstream/pr4-unified-sighash (local PR branch);
 # upstream/master and any other branch/commit in goldfish/ work too.
 # Output: firmware.uf2 copied to
 # $GOLDFISH_NEXUS_BUILD/goldfish-upstream-<shortref>.uf2 (+ sha256).
@@ -19,7 +19,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/env.sh"
 
-REF="upstream/unified-sighash"
+REF="upstream/pr4-unified-sighash"
 PIO_ENV="rp2350_touch_lcd_2"
 CLEAN=0
 while [ $# -gt 0 ]; do
