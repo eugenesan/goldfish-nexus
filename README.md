@@ -42,6 +42,12 @@ Captured from the Nexus 5 dev image (release images share the same UI).
   new seed on the card, load/save mnemonics to the card, and a card
   hub (identify, info, list, delete). PIN-first with the secure
   channel required; any printable 4–16 character PIN.
+- Wallet options -> Addresses: address text and QR fit one small screen;
+  tapping the QR opens it full screen; the title opens an address-slot
+  drop-down and the three-dot menu switches Receive/Change (active multisig
+  wallet, or single-key on the Network setting, with a TESTNET caption; a
+  held multisig is marked "multisig not in use", and a failed derivation shows
+  an error without a QR).
 - Device screens: battery indicator, RAM-only Settings (brightness,
   screensaver, session timeout), an About page with battery state,
   Device fingerprint, Recovery (logical) and Boot (logical) hashes

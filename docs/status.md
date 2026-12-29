@@ -31,6 +31,17 @@ are in `archive/`.
   Settings, About), Power-off page, short/long power-button behaviour,
   New/Load Seed with SeedKeeper, Back up SeedKeeper save, SeedKeeper
   maintenance hub, unified sighash `0x21` for segwit ECDSA.
+- Wallet options -> Addresses: address text and QR share one screen without
+  scrolling on 240x320.  The top title (Receive #n / Change #n) opens a
+  drop-down of address slots 0-19; the three-dot menu selects Receive/Change.
+  Tapping the QR opens it full screen on black like the signed-PSBT QR (tap
+  anywhere to go back).  Uses the loaded multisig wallet when one is in use;
+  otherwise this seed's single-key BIP-84 addresses follow the Network
+  setting, with an amber TESTNET caption.  A descriptor held for another
+  passphrase shows the single-key fallback with "Single-key address: multisig
+  not in use"; a failed derivation shows "Couldn't derive this address" with no
+  QR/full-screen target.  Each chain keeps its position while the screen is
+  open; reopening starts at Receive #0.
 - Unified sighash review warning reads "This transaction uses Unified SIGHASH
   (0x21) and is valid only on XBT (Bitcoin on Blake2b). Sign only if that is
   your intention."; long `UNIFIED|ALL` topbar pill no longer covers the
