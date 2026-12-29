@@ -132,8 +132,22 @@ what remains accepted risk.
   /tmp file); card listing supports up to 128 secrets.  Identification shows
   4 BIP39 words plus a 16-hex ID and full SHA-256 (words are a convenience;
   compare full SHA-256), with a volatile NEW CARD marker; the PIN is sent
-  only inside the secure channel.  The card remains trusted at the physical
-  level (no pairing enforcement; see §3.5).
+  only inside the secure channel.  Card maintenance stays in the same secure
+  channel: blank-card setup (`0x2A`) requires fresh `0x81` handshake + Check
+  card confirmation (blank applets refuse `0xAD` until setup), validates PIN
+  locally, and generates three independent 16-byte discarded values via the
+  fail-closed random source before any APDU (no deterministic/known PUK;
+  no PIN recovery); Change PIN (`0x44`) preserves secrets and burns one PIN
+  try without automatic retry on wrong current PIN; Factory reset (v0.2 only,
+  two confirmations) is the burn method: prompted wrong PIN tries to blocked,
+  then prompted wrong PUK tries to `FF00`, stage/tries re-derived from
+  GET_STATUS, correct PIN/PUK aborts, interrupt/cancel leaves the card
+  reusable, and `setup_done=0` is confirmed after reset.  There is no
+  PIN-unblock UI; the PUK is never stored or displayed (Card info shows only
+  PUK tries).  Counter-burning APDUs are never blindly resent after link
+  loss (GET_STATUS is re-read); PIN/PUK/random buffers are scrubbed on exit
+  paths and setup inputs are cleared on cancel/error/result.  The card
+  remains trusted at the physical level (no pairing enforcement; see §3.5).
 - **Seeds / randomness:** no local RNG is used for seed generation; entropy
   comes from physical dice rolls, coin flips, drawn/typed words, or the
   SeedKeeper card's generator (card-new).  SeedKeeper session randomness
@@ -312,7 +326,11 @@ dev images use `goldfish_bare.autostart=1` and skip the gate):
    assurance, and store cards tamper-evidently.
 6. **SeedKeeper card PIN and retry limits** are enforced by the card; a
    backed-up/cloned card is outside the device's control.  The card's PIN is
-   a card credential, not a device login.
+   a card credential, not a device login.  Cards set up here use a random,
+   discarded PUK with one try: a forgotten PIN means factory reset (secrets
+   lost, card reusable), never PIN recovery; a known PUK would allow
+   PIN-unblock/retry cycling.  Change PIN preserves secrets; factory reset
+   destroys them by definition.
 7. **Unified sighash `0x21` is for XBT, not BTC.**  Bitcoin (BTC) does not
    accept `0x21`; XBT (eX Bitcoin) uses it as its standard.  The PSBT itself
    requests it, so the review screen shows an explicit warning that the
@@ -676,7 +694,7 @@ hardware runs recorded in §7 and `archive/crash-wipe-analysis-2026-12-26.md`),
 SeedKeeper `/dev/hwrng` session-RNG hardening, the 3 s Vol+ gate, and the
 single-CI-build/local-validation approach.  It reported no new findings; the
 one gap noted is that the external tester's hand-built simulator collected 133
-of the project's 136 e2e cases (the project's full suite passes 136 locally).
+of the project's 162 e2e cases (the project's full suite passes 162 locally).
 
 The updated report's round 4 at outer `03e9f76` / goldfish `ea633f5` / kernel
 `19bb92a` independently re-verified the mbedTLS/PSA removal and shared

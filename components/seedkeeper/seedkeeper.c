@@ -27,18 +27,18 @@
 #include <string.h>
 
 #include "crypto_utils.h"
+#include "seedkeeper_random.h"
 
 #if SEEDKEEPER_SECURE_CHANNEL
 #include "seedkeeper_ecdh.h"
-#include "seedkeeper_random.h"
 #include <wally_crypto.h>
+#endif
 #if defined(ESP_PLATFORM)
 #include <esp_log.h>
 #include <esp_random.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>
-#endif
 #endif
 
 static const uint8_t seedkeeper_aid[10] = {0x53, 0x65, 0x65, 0x64, 0x4B,
@@ -76,6 +76,63 @@ void seedkeeper_set_expected_authentikey_fp(kern_seedkeeper_t *sk,
     sk->expected_authfp_set = 0;
   }
 }
+
+#if defined(ESP_PLATFORM)
+int seedkeeper_random_bytes(uint8_t *out, size_t len) {
+  if (!out && len)
+    return -1;
+  esp_fill_random(out, len);
+  return 0;
+}
+#else
+static int sk_read_random_path(const char *path, uint8_t *out, size_t len) {
+  int flags = O_RDONLY;
+#ifdef O_CLOEXEC
+  flags |= O_CLOEXEC;
+#endif
+  int fd = open(path, flags);
+  size_t got = 0;
+  if (fd < 0)
+    return -1;
+  while (got < len) {
+    ssize_t n = read(fd, out + got, len - got);
+    if (n <= 0)
+      break;
+    got += (size_t)n;
+  }
+  close(fd);
+  if (got != len) {
+    memset(out, 0, len);
+    return -1;
+  }
+  return 0;
+}
+
+/* Host/simulator builds keep this weak so host tests can inject a
+ * deterministic/failing random source; the target build is strong and
+ * fails closed on /dev/hwrng. */
+#if defined(__GNUC__) && !defined(GOLDFISH_NEXUS_TARGET)
+__attribute__((weak))
+#endif
+int seedkeeper_random_bytes(uint8_t *out, size_t len) {
+  if (!out && len)
+    return -1;
+  /* Target uses the Qualcomm PRNG hwrng driver directly and fails closed;
+   * host simulator/tests fall back to /dev/urandom when no hwrng exists. */
+  static const char *const paths[] = {
+      "/dev/hwrng",
+      "/dev/hw_random",
+#if !defined(GOLDFISH_NEXUS_TARGET)
+      "/dev/urandom",
+#endif
+      NULL,
+  };
+  for (int i = 0; paths[i]; i++)
+    if (sk_read_random_path(paths[i], out, len) == 0)
+      return 0;
+  return -1;
+}
+#endif
 
 int seedkeeper_authentikey_fingerprint(kern_seedkeeper_t *sk, uint8_t out[32]) {
   if (!sk || !out || !sk->authentikey_ready)
@@ -174,53 +231,6 @@ static void sk_trace(const char *what, int value) {
   }
 #endif
 }
-
-#if defined(ESP_PLATFORM)
-int seedkeeper_random_bytes(uint8_t *out, size_t len) {
-  if (!out && len)
-    return -1;
-  esp_fill_random(out, len);
-  return 0;
-}
-#else
-static int sk_read_random_path(const char *path, uint8_t *out, size_t len) {
-  int fd = open(path, O_RDONLY | O_CLOEXEC);
-  size_t got = 0;
-  if (fd < 0)
-    return -1;
-  while (got < len) {
-    ssize_t n = read(fd, out + got, len - got);
-    if (n <= 0)
-      break;
-    got += (size_t)n;
-  }
-  close(fd);
-  if (got != len) {
-    memset(out, 0, len);
-    return -1;
-  }
-  return 0;
-}
-
-int seedkeeper_random_bytes(uint8_t *out, size_t len) {
-  if (!out && len)
-    return -1;
-  /* Target uses the Qualcomm PRNG hwrng driver directly and fails closed;
-   * host simulator/tests fall back to /dev/urandom when no hwrng exists. */
-  static const char *const paths[] = {
-      "/dev/hwrng",
-      "/dev/hw_random",
-#if !defined(GOLDFISH_NEXUS_TARGET)
-      "/dev/urandom",
-#endif
-      NULL,
-  };
-  for (int i = 0; paths[i]; i++)
-    if (sk_read_random_path(paths[i], out, len) == 0)
-      return 0;
-  return -1;
-}
-#endif
 
 static int sk_random(uint8_t *out, size_t len) {
   return seedkeeper_random_bytes(out, len);
@@ -660,7 +670,10 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
    * mode -- a fake card claiming needs_secure_channel=0 must not
    * receive the PIN or secrets in clear. */
   if (sk->sc_required && !sk->needs_secure_channel &&
-      (ins == SEEDKEEPER_INS_VERIFY_PIN ||
+      (ins == SEEDKEEPER_INS_SETUP ||
+       ins == SEEDKEEPER_INS_VERIFY_PIN ||
+       ins == SEEDKEEPER_INS_CHANGE_PIN ||
+       ins == SEEDKEEPER_INS_UNBLOCK_PIN ||
        ins == SEEDKEEPER_INS_IMPORT_SECRET ||
        ins == SEEDKEEPER_INS_EXPORT_SECRET ||
        ins == SEEDKEEPER_INS_GENERATE_MASTERSEED ||
@@ -760,7 +773,11 @@ static int seedkeeper_command(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
   }
 #endif
 
-  return seedkeeper_exchange(sk, apdu, 5 + data_len, resp, resp_len, sw);
+  {
+    int rc = seedkeeper_exchange(sk, apdu, 5 + data_len, resp, resp_len, sw);
+    sk_scrub(apdu, sizeof(apdu));
+    return rc;
+  }
 }
 
 static int seedkeeper_command_ok(kern_seedkeeper_t *sk, uint8_t ins, uint8_t p1,
@@ -882,8 +899,10 @@ int seedkeeper_describe_status(uint16_t sw, char *buf, size_t cap) {
       {0x9C04, "Card setup not done"},
       {0x9C05, "Feature unsupported"},
       {0x9C06, "PIN required"},
+      {0x9C07, "Card setup already done"},
       {0x9C08, "Secret not found"},
       {0x9C0C, "Identity blocked"},
+      {0xFF00, "Card reset to factory"},
       {0x9C0F, "Invalid parameter"},
       {0x9C10, "Incorrect P1"},
       {0x9C11, "Incorrect P2"},
@@ -1069,6 +1088,7 @@ int seedkeeper_card_status(kern_seedkeeper_t *sk,
   out->applet_major = data[2];
   out->applet_minor = data[3];
   out->pin_tries_left = len > 4 ? data[4] : -1;
+  out->puk_tries_left = len > 5 ? data[5] : -1;
   /* A card that predates the field could only be here already set up. */
   out->setup_done = len > 10 ? data[10] != 0 : 1;
   out->needs_secure_channel = len > 11 ? data[11] != 0 : 0;
@@ -1101,6 +1121,24 @@ int seedkeeper_memory_status(kern_seedkeeper_t *sk,
   return SEEDKEEPER_OK;
 }
 
+/* Local PIN/PUK policy before any APDU: 4..16 printable ASCII bytes. */
+static int sk_pin_bytes_valid(const char *pin, size_t *len_out) {
+  size_t len;
+  if (!pin)
+    return 0;
+  len = strlen(pin);
+  if (len < SEEDKEEPER_PIN_MIN || len > SEEDKEEPER_PIN_MAX)
+    return 0;
+  for (size_t i = 0; i < len; i++) {
+    unsigned char c = (unsigned char)pin[i];
+    if (c < 0x20 || c > 0x7e)
+      return 0;
+  }
+  if (len_out)
+    *len_out = len;
+  return 1;
+}
+
 int seedkeeper_verify_pin(kern_seedkeeper_t *sk, const char *pin) {
   size_t len;
   int rc;
@@ -1119,6 +1157,127 @@ int seedkeeper_verify_pin(kern_seedkeeper_t *sk, const char *pin) {
   sk->pin_verified = 1;
   memcpy(sk->pin, pin, len + 1);
   return SEEDKEEPER_OK;
+}
+
+int seedkeeper_setup_card(kern_seedkeeper_t *sk, const char *pin) {
+  uint8_t data[128];
+  uint8_t puk0[16], pin1[16], puk1[16];
+  size_t pin_len = 0;
+  size_t p = 0;
+  int rc;
+
+  if (!sk)
+    return SEEDKEEPER_ERR_ARGUMENT;
+  if (!sk_pin_bytes_valid(pin, &pin_len))
+    return SEEDKEEPER_ERR_ARGUMENT;
+  if (seedkeeper_random_bytes(puk0, sizeof(puk0)) != 0 ||
+      seedkeeper_random_bytes(pin1, sizeof(pin1)) != 0 ||
+      seedkeeper_random_bytes(puk1, sizeof(puk1)) != 0) {
+    sk_scrub(puk0, sizeof(puk0));
+    sk_scrub(pin1, sizeof(pin1));
+    sk_scrub(puk1, sizeof(puk1));
+    return SEEDKEEPER_ERR_RANDOM;
+  }
+
+  /* Exact Krux/pysatochip/SeedKeeper v0.2 setup layout. */
+  data[p++] = 0x08;
+  memcpy(data + p, "Muscle00", 8);
+  p += 8;
+  data[p++] = SEEDKEEPER_PIN_TRIES_DEFAULT;
+  data[p++] = 0x01; /* ublk_tries0 */
+  data[p++] = (uint8_t)pin_len;
+  memcpy(data + p, pin, pin_len);
+  p += pin_len;
+  data[p++] = 0x10;
+  memcpy(data + p, puk0, 16);
+  p += 16;
+  data[p++] = 0x01; /* pin_tries1 (deprecated) */
+  data[p++] = 0x01; /* ublk_tries1 (deprecated) */
+  data[p++] = 0x10;
+  memcpy(data + p, pin1, 16);
+  p += 16;
+  data[p++] = 0x10;
+  memcpy(data + p, puk1, 16);
+  p += 16;
+  data[p++] = 0x00; /* secmem_size RFU */
+  data[p++] = 0x20;
+  data[p++] = 0x00; /* mem_size RFU */
+  data[p++] = 0x00;
+  data[p++] = 0x01; /* create_object_ACL RFU */
+  data[p++] = 0x01; /* create_key_ACL RFU */
+  data[p++] = 0x01; /* create_pin_ACL RFU */
+
+  sk->pin_verified = 0;
+  rc = seedkeeper_command_ok(sk, SEEDKEEPER_INS_SETUP, 0x00, 0x00, data, p,
+                             NULL, NULL);
+  sk_scrub(data, sizeof(data));
+  sk_scrub(puk0, sizeof(puk0));
+  sk_scrub(pin1, sizeof(pin1));
+  sk_scrub(puk1, sizeof(puk1));
+  return rc;
+}
+
+int seedkeeper_change_pin(kern_seedkeeper_t *sk, const char *old_pin,
+                          const char *new_pin) {
+  uint8_t data[2 + SEEDKEEPER_PIN_MAX * 2];
+  size_t old_len = 0, new_len = 0;
+  size_t p = 0;
+  int rc;
+
+  if (!sk)
+    return SEEDKEEPER_ERR_ARGUMENT;
+  if (!sk_pin_bytes_valid(old_pin, &old_len) ||
+      !sk_pin_bytes_valid(new_pin, &new_len))
+    return SEEDKEEPER_ERR_ARGUMENT;
+  if (strcmp(old_pin, new_pin) == 0)
+    return SEEDKEEPER_ERR_ARGUMENT;
+
+  data[p++] = (uint8_t)old_len;
+  memcpy(data + p, old_pin, old_len);
+  p += old_len;
+  data[p++] = (uint8_t)new_len;
+  memcpy(data + p, new_pin, new_len);
+  p += new_len;
+
+  sk->pin_verified = 0;
+  rc = seedkeeper_command_ok(sk, SEEDKEEPER_INS_CHANGE_PIN, 0x00, 0x00, data,
+                             p, NULL, NULL);
+  sk_scrub(data, sizeof(data));
+  if (rc == SEEDKEEPER_OK) {
+    sk_scrub(sk->pin, sizeof(sk->pin));
+    memcpy(sk->pin, new_pin, new_len + 1);
+    sk->pin_verified = 1;
+  } else {
+    /* A wrong old PIN logs the applet out; do not keep a stale PIN copy. */
+    sk_scrub(sk->pin, sizeof(sk->pin));
+    sk->pin[0] = '\0';
+  }
+  return rc;
+}
+
+int seedkeeper_unblock_pin(kern_seedkeeper_t *sk, const char *puk) {
+  size_t puk_len = 0;
+  int rc;
+
+  if (!sk)
+    return SEEDKEEPER_ERR_ARGUMENT;
+  if (!sk_pin_bytes_valid(puk, &puk_len))
+    return SEEDKEEPER_ERR_ARGUMENT;
+
+  sk->pin_verified = 0;
+  sk_scrub(sk->pin, sizeof(sk->pin));
+  sk->pin[0] = '\0';
+  rc = seedkeeper_command_ok(sk, SEEDKEEPER_INS_UNBLOCK_PIN, 0x00, 0x00,
+                             (const uint8_t *)puk, puk_len, NULL, NULL);
+  if (rc == SEEDKEEPER_OK) {
+    /* PIN unblocked but not validated; caller must VERIFY_PIN to log in. */
+    sk->pin_verified = 0;
+  } else if (sk->last_sw == SEEDKEEPER_SW_RESET_TO_FACTORY) {
+    sk->pin_verified = 0;
+    sk_scrub(sk->pin, sizeof(sk->pin));
+    sk->pin[0] = '\0';
+  }
+  return rc;
 }
 
 /* --- secret headers ---------------------------------------------------- */

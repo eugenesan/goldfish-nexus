@@ -90,6 +90,12 @@ static void ui_cmd_run(char *line) {
     ui_sk_hub_info();
   } else if (strcmp(cmd, "sk_hub_list") == 0) {
     ui_sk_hub_list();
+  } else if (strcmp(cmd, "sk_hub_setup") == 0) {
+    ui_sk_hub_setup();
+  } else if (strcmp(cmd, "sk_hub_change_pin") == 0) {
+    ui_sk_hub_change_pin();
+  } else if (strcmp(cmd, "sk_hub_reset") == 0) {
+    ui_sk_hub_reset();
   } else if (strcmp(cmd, "sk_begin_new") == 0) {
     ui_sk_begin_new();
   } else if (strcmp(cmd, "sk_begin_load") == 0) {

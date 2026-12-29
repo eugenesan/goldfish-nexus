@@ -21,14 +21,73 @@ Ported from `krux-nexus/krux/src/krux/seedkeeper.py`:
 
 * CLA `0xB0`; AID ASCII `"SeedKeeper"`;
 * SELECT `00 A4 04 00 0A 53 65 65 64 4B 65 65 70 65 72`;
-* INS: `2A` SETUP, `42` VERIFY_PIN, `3C` GET_STATUS, `A0` GENERATE_MASTERSEED,
-  `A1` IMPORT_SECRET, `A2` EXPORT_SECRET, `A3` GENERATE_RANDOM_SECRET,
-  `A5` RESET_SECRET, `A6` LIST_HEADERS, `A7` SEEDKEEPER_STATUS;
+* INS: `2A` SETUP, `42` VERIFY_PIN, `44` CHANGE_PIN, `46` UNBLOCK_PIN,
+  `3C` GET_STATUS, `A0` GENERATE_MASTERSEED, `A1` IMPORT_SECRET,
+  `A2` EXPORT_SECRET, `A3` GENERATE_RANDOM_SECRET, `A5` RESET_SECRET,
+  `A6` LIST_HEADERS, `A7` SEEDKEEPER_STATUS;
 * 15-byte header + label; 128-byte import chunks; `9C12` ends a header walk;
-* PIN 4..16; `63Cx` = wrong PIN with tries left; `6A82` = no applet;
+* PIN 4..16; `63Cx` = wrong credential with tries left (`63C0` means zero
+  tries left/blocked); `9C0C` = blocked; `9C07` = setup already done;
+  `FF00` = applet reset itself to factory; `6A82` = no applet;
+* GET_STATUS: `pin_tries_left` (byte 4), `puk_tries_left` (byte 5),
+  `setup_done` (byte 10), `needs_secure_channel` (byte 11);
 * secret types `0x10/0x30/0x90/0xC0/0xC1`; subtype `0x01` = masterseed
   carrying BIP39 entropy, wordlist and passphrase;
 * plaintext export `P1=0x01` is SeedSigner-compatible.
+
+## Card maintenance (setup, Change PIN, factory reset)
+
+The same applet layer and session code expose the v0.2 maintenance commands,
+all inside the existing `0x81/0x82` secure-channel envelope (the downgrade
+refusal covers `0x2A/0x44/0x46` too; `needs_secure_channel=0` cards are
+refused before any of these run):
+
+* **First-time setup (`INS 0x2A`)**: only on a blank applet (`setup_done=0`;
+  a freshly GP-installed applet or one wiped by v0.2 factory reset). The
+  applet accepts only SETUP in that state; it is not a PIN change from the
+  legacy `Muscle00` value. `seedkeeper_setup_card()` sends the exact
+  Krux/pysatochip layout (legacy default pin field, `pin_tries=5`,
+  `ublk_tries=1`, user PIN, three independent 16-byte random values for PUK0,
+  dummy PIN1 and dummy PUK1, RFU/ACL bytes). The three random values come
+  from the existing `seedkeeper_random.h` source (`/dev/hwrng` on target,
+  fail-closed; host/sim fallback). If randomness is unavailable setup aborts
+  with `SEEDKEEPER_ERR_RANDOM` before sending any APDU — never a known or
+  deterministic fallback PUK. The caller then logs in with VERIFY_PIN.
+  A blank applet refuses the `0xAD` liveness command (`9C04`), so blank-card
+  identify relies on the fresh `0x81` handshake and the user's Check-card
+  confirmation before SETUP.
+* **Change PIN (`INS 0x44`)**: data `[len(old)][old][len(new)][new]`, both
+  lengths policy-checked locally and by the applet before any try is touched.
+  Secrets are untouched. Wrong old PIN burns one try (`63Cx`), `9C0C` when
+  already blocked; no automatic retry. This is also how a host-provisioned
+  card with public default PIN `123456` is secured on the signer.
+* **Factory reset (v0.2 burn)**: requires `setup_done=1` and protocol `>= 0.2`
+  (v0.1's legacy `0xFF` remove/reinsert sequence is future work). The reset
+  is user-prompted only: wrong PIN entries burn PIN tries to blocked
+  (`9C0C`/`63C0`), then wrong PUK entries burn the PUK tries; at zero PUK
+  tries the applet resets to factory and answers `FF00` (secrets, label, NFC
+  policy and setup state wiped; logs/authentikey survive). A correct PIN or
+  correct PUK during the loop aborts; the session re-derives stage/tries from
+  GET_STATUS on entry so an interrupted reset resumes. Counter-burning
+  commands are never blindly resent on link loss; GET_STATUS is re-read
+  instead. After `FF00` the session confirms `setup_done=0`; the card can then
+  be set up again. There is no standalone PIN-unblock UI in Goldfish:
+  `0x46` is used only as this reset-burn primitive.
+
+**Discarded random PUK rationale / known-PUK warning:** the PUK is generated
+randomly and discarded, with `ublk_tries=1`, so the user cannot recover the
+PIN; forgetting it means factory reset (secrets lost, card reusable). This is
+intentional upstream behavior: a known PUK would let an attacker cycle
+PIN-unblock -> retry forever instead of triggering the wipe. Factory reset
+uses the PUK's counter as the wipe trigger; on cards set up by this tree the
+first PUK-stage entry (any 4-16 chars) reaches `FF00`. Do not provision cards
+elsewhere with a guessable/known PUK if you rely on that wipe protection.
+**Change PIN is never done through reset:** reset+re-setup destroys every
+secret; `0x44` preserves them.
+
+Host provisioning (GP install + default PIN `123456`, then secure on the
+signer) is documented in [`docs/seedkeeper-provisioning.md`](../../docs/seedkeeper-provisioning.md);
+the script is host-only and never shipped to the target.
 
 `seedkeeper.c` also packs/unpacks the BIP39 Masterseed payload and describes
 status words.  Fingerprints use the shared crypto_utils SHA-256.

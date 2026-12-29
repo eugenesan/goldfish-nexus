@@ -34,6 +34,8 @@ extern "C" {
 
 #define SEEDKEEPER_INS_SETUP 0x2A
 #define SEEDKEEPER_INS_VERIFY_PIN 0x42
+#define SEEDKEEPER_INS_CHANGE_PIN 0x44
+#define SEEDKEEPER_INS_UNBLOCK_PIN 0x46
 #define SEEDKEEPER_INS_GET_STATUS 0x3C
 #define SEEDKEEPER_INS_GENERATE_MASTERSEED 0xA0
 #define SEEDKEEPER_INS_IMPORT_SECRET 0xA1
@@ -55,6 +57,7 @@ extern "C" {
 
 #define SEEDKEEPER_PIN_MIN 4
 #define SEEDKEEPER_PIN_MAX 16
+#define SEEDKEEPER_PIN_TRIES_DEFAULT 5
 #define SEEDKEEPER_MAX_LABEL 64
 #define SEEDKEEPER_CHUNK_SIZE 128
 #define SEEDKEEPER_HEADER_PREFIX 15
@@ -66,8 +69,15 @@ extern "C" {
 #define SEEDKEEPER_SW_NO_MORE_SECRETS 0x9C12
 #define SEEDKEEPER_SW_SECRET_NOT_FOUND 0x9C08
 #define SEEDKEEPER_SW_WRONG_PIN 0x9C02
+#define SEEDKEEPER_SW_OPERATION_NOT_ALLOWED 0x9C03
+#define SEEDKEEPER_SW_SETUP_NOT_DONE 0x9C04
+#define SEEDKEEPER_SW_UNSUPPORTED_FEATURE 0x9C05
+#define SEEDKEEPER_SW_SETUP_ALREADY_DONE 0x9C07
+#define SEEDKEEPER_SW_PIN_BLOCKED 0x9C0C
 #define SEEDKEEPER_SW_SECURE_CHANNEL_REQUIRED 0x9C20
 #define SEEDKEEPER_SW_EXPORT_NOT_ALLOWED 0x9C31
+#define SEEDKEEPER_SW_PIN_FAILED 0x63C0
+#define SEEDKEEPER_SW_RESET_TO_FACTORY 0xFF00
 
 #define SEEDKEEPER_OK 0
 #define SEEDKEEPER_ERR_IO (-1)
@@ -82,6 +92,7 @@ extern "C" {
 #define SEEDKEEPER_ERR_AUTHFP                                                  \
   (-10) /* authentikey fingerprint mismatch (local, PIN not sent) */
 #define SEEDKEEPER_ERR_CANCEL (-11) /* cancelled by caller */
+#define SEEDKEEPER_ERR_RANDOM (-12) /* setup random generation failed */
 
 typedef struct {
   uint16_t id;
@@ -108,6 +119,7 @@ typedef struct {
   uint8_t applet_major;
   uint8_t applet_minor;
   int pin_tries_left; /* -1 when the applet does not report it */
+  int puk_tries_left; /* -1 when the applet does not report it */
   int setup_done;
   int needs_secure_channel;
 } kern_seedkeeper_card_status_t;
@@ -199,6 +211,27 @@ int seedkeeper_memory_status(kern_seedkeeper_t *sk,
                              kern_seedkeeper_memory_status_t *out);
 
 int seedkeeper_verify_pin(kern_seedkeeper_t *sk, const char *pin);
+
+/* First-time setup (INS 0x2A): user PIN, pin_tries=5, ublk_tries=1, and
+ * three independent random 16-byte discarded values (PUK0, dummy PIN1,
+ * dummy PUK1) from seedkeeper_random_bytes().  Fails closed with
+ * SEEDKEEPER_ERR_RANDOM before sending anything if randomness is missing.
+ * The caller must have checked GET_STATUS setup_done == 0 and must verify
+ * the new PIN afterwards to log in. */
+int seedkeeper_setup_card(kern_seedkeeper_t *sk, const char *pin);
+
+/* Change PIN (INS 0x44): data = [len(old)][old][len(new)][new].  Wrong old
+ * PIN burns one try (63Cx); 9C0C when blocked.  Secrets are untouched.
+ * On success updates sk->pin and marks pin_verified. */
+int seedkeeper_change_pin(kern_seedkeeper_t *sk, const char *old_pin,
+                          const char *new_pin);
+
+/* Unblock PIN (INS 0x46, bare PUK, no length prefix).  Used only as the
+ * v0.2 factory-reset burn primitive, not as a standalone recovery flow:
+ * 9000 unblocks but does not validate the PIN; 63Cx/9C0C/9C03/FF00 are in
+ * sk->last_sw.  On FF00 the applet has reset itself to factory (setup_done
+ * false, Secrets wiped), so the cached PIN is cleared. */
+int seedkeeper_unblock_pin(kern_seedkeeper_t *sk, const char *puk);
 
 /* Walk every secret header.  *count is capacity in and count out.  Returns
  * SEEDKEEPER_ERR_SPACE (leaving *count = required) if the array is too

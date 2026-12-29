@@ -42,6 +42,9 @@ are in `archive/`.
   not in use"; a failed derivation shows "Couldn't derive this address" with no
   QR/full-screen target.  Each chain keeps its position while the screen is
   open; reopening starts at Receive #0.
+- SeedKeeper PIN entry: typed characters start hidden and an eye toggle beside
+  the title shows/hides them (borrowed from the Passphrase eye); the screen
+  re-enters hidden.
 - Unified sighash review warning reads "This transaction uses Unified SIGHASH
   (0x21) and is valid only on XBT (Bitcoin on Blake2b). Sign only if that is
   your intention."; long `UNIFIED|ALL` topbar pill no longer covers the
@@ -91,10 +94,29 @@ are in `archive/`.
   not accept, and a different card is refused then offered for checking.
   PIN entry reuses the just-checked open secure session (no slow card
   re-identify); hardware card info/secrets flows tested with a real card
-  and SeedKeeper flows validated in the release image (2026-12-26).  The
-  target Qualcomm hardware RNG node `/dev/hwrng` (`qcom_hwrng`) is present
+  and SeedKeeper flows validated in the release image (2026-12-26).  Card
+  maintenance validated on a real SeedKeeper v0.2 card over BCM2079x on
+  2026-12-28 (dev firmware, card attached): Change PIN `123456` -> `2468`
+  succeeded with all 3 secrets kept, new PIN logged in and Card info showed
+  PIN tries 5 / PUK tries 1; Factory reset (two confirmations, 5 wrong PINs
+  to blocked/PUK stage, wrong discarded PUK) returned `FF00`, confirmed
+  `setup_done=0`, and Set up card again succeeded; Card info with `123456`
+  after re-setup shows Protocol 0.2, Setup done, PIN tries 5, PUK tries 1,
+  Secrets 0 (card left reusable with default `123456` and no secrets).  No
+  legacy v0.1 reset or host GP provisioning was attempted on the device.
+  The target Qualcomm hardware RNG node `/dev/hwrng` (`qcom_hwrng`) is present
   and readable (32-byte read validated 2026-12-26) for secure-channel
   session randomness/blinding.
+- SeedKeeper card maintenance (UI + stack): hub rows Set up card, Change PIN
+  and Factory reset.  Setup uses `INS 0x2A` with exact Krux/pysatochip layout
+  and three independent random discarded 16-byte values (fail-closed before
+  any APDU if `/dev/hwrng` is unavailable); Change PIN uses `INS 0x44`
+  preserving secrets; Factory reset (v0.2 only) has two confirmations, a
+  GET_STATUS stage/tries probe and prompted wrong-PIN/PUK burn loop with
+  cancel/resume text and `FF00` confirmation via `setup_done=0`; there is no
+  PIN-unblock UI and the PUK is never stored/displayed (only PUK tries in
+  Card info).  Applet status messages cover `9C07`/`9C0C`/`FF00`/`63Cx`, and
+  setup/PIN errors refer to SeedKeeper hub > Card info.
 - Battery/charger: MAX17040/BQ24190/PM8941 SMBB/extcon drivers are explicit
   in both kernel configs and enforced by the kernel build gate (release
   config trim cannot silently drop the battery indicator again); battery
@@ -228,8 +250,8 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   Kernel branch rebased onto stable v7.3.11; goldfish firmware rebased onto
   upstream v0.6.0 (scanner outline + Seed ready Test backup/Use now adopted).
   Device smoke-test passed before the follow-up fixes (7.3.11 uname, SHA-256
-  self-test 0 failures, 166/166 unified vectors, GPT verify ok).  183 Unity,
-  136 e2e, 228 deterministic screenshots.  Reproducible release builds after
+  self-test 0 failures, 166/166 unified vectors, GPT verify ok).  186 Unity,
+  162 e2e, 228 deterministic screenshots.  Reproducible release builds after
   both rebases verified 2026-12-25; after the lockup-recovery, hardware-RNG,
   toolchain-config and 3 s-gate changes two clean builds verified 2026-12-26
   (`9410600a…`, full `9410600a293fb42b114d69179cd42362a47118a8dfad154f24733bf32496dd36`, logical words `term also tip divorce`, outer
@@ -242,7 +264,8 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
   `misc` once from dev/TWRP if a stale BCB is present (never erase the whole
   partition; the lock byte is at `+0x4010`).
 - Real-card UI load/new/save/delete end-to-end on a card with a
-  disposable secret (existing card secrets must not be deleted).
+  disposable secret (existing card secrets must not be deleted); the
+  maintenance validation card was wiped/re-set-up and left with no secrets.
 - `.gitmodules` still uses the HTTPS fork URL (both remotes are SSH and
   pushed); flipping it to SSH + `git submodule sync` is cosmetic.
 - Optional: Unity/e2e dependency hash pinning; screenshot PNG conversion;

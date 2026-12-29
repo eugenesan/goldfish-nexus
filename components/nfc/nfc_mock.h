@@ -14,10 +14,11 @@ extern "C" {
  * real SeedKeeper stack and Goldfish's card UI run headlessly without a
  * PC/SC reader or card.
  *
- * Card defaults: PIN "123456" (override GOLDFISH_NFC_MOCK_PIN), two
- * preloaded BIP39 Masterseeds: "Sim seed 12" (all-zero entropy,
- * abandon...about) and "Sim seed 24" (mixed 24-word test seed), 5 PIN
- * tries. */
+ * Card defaults: setup done, PIN "123456" (override GOLDFISH_NFC_MOCK_PIN),
+ * 5 PIN tries, 1 PUK try (random/discarded), two preloaded BIP39 Masterseeds:
+ * "Sim seed 12" (all-zero entropy, abandon...about) and "Sim seed 24" (mixed
+ * 24-word test seed).  The applet model supports setup, change PIN and the
+ * v0.2 burn-based factory reset. */
 #include "nfc_backend.h"
 
 #if defined(KERN_NFC_BACKEND_MOCK)
@@ -31,6 +32,11 @@ void kern_nfc_mock_swap(int which);
 void kern_nfc_mock_replay(int on);
 void kern_nfc_mock_drop_next(int swap);
 void kern_nfc_mock_stats(int which, int *pin_sent, int *saves, int *deletes);
+/* Test helpers: blank card (setup_done=0, no secrets), and current state. */
+void kern_nfc_mock_blank(void);
+void kern_nfc_mock_set_tries(int pin_tries, int puk_tries);
+void kern_nfc_mock_get_status(int which, int *setup_done, int *pin_tries,
+                              int *puk_tries, int *secrets);
 #endif
 
 #endif

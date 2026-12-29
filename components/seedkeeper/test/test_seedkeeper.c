@@ -112,6 +112,21 @@ static void make_header(uint8_t *h, uint16_t id, uint8_t type, uint8_t subtype,
   memcpy(h + 15, label, n);
 }
 
+static int test_rand_fail;
+static uint8_t test_rand_next;
+int seedkeeper_random_bytes(uint8_t *out, size_t len) {
+  if (!out && len)
+    return -1;
+  if (test_rand_fail) {
+    if (out && len)
+      memset(out, 0, len);
+    return -1;
+  }
+  for (size_t i = 0; i < len; i++)
+    out[i] = test_rand_next++;
+  return 0;
+}
+
 static void test_select_and_pin(void) {
   mock_t m;
   kern_seedkeeper_t sk;
@@ -156,7 +171,7 @@ static void test_select_and_pin(void) {
 
   /* Card status: versions, tries left, setup done, secure channel. */
   {
-    uint8_t data[12] = {0x01, 0x02, 0x03, 0x04, 0x05, 0,
+    uint8_t data[12] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x01,
                         0,    0,    0,    0,    0x01, 0x00};
     mock_reset(&m);
     seedkeeper_init(
@@ -166,6 +181,7 @@ static void test_select_and_pin(void) {
     CHECK(st.protocol_major == 1 && st.protocol_minor == 2);
     CHECK(st.applet_major == 3 && st.applet_minor == 4);
     CHECK(st.pin_tries_left == 5);
+    CHECK(st.puk_tries_left == 1);
     CHECK(st.setup_done == 1);
     CHECK(st.needs_secure_channel == 0);
     CHECK(sk.needs_secure_channel == 0);
@@ -193,6 +209,7 @@ static void test_select_and_pin(void) {
     mock_data(&m, data, sizeof(data), 0x9000);
     CHECK(seedkeeper_card_status(&sk, &old) == 0);
     CHECK(old.pin_tries_left == -1);
+    CHECK(old.puk_tries_left == -1);
     CHECK(old.setup_done == 1);
     CHECK(old.needs_secure_channel == 0);
   }
@@ -606,6 +623,148 @@ static void test_errors(void) {
   CHECK(seedkeeper_describe_status(0x1234, NULL, 0) == 0);
 }
 
+
+/* First-time setup/change/unblock wire format and local refusal policy. */
+static void test_setup_change_unblock(void) {
+  mock_t m;
+  kern_seedkeeper_t sk;
+  static const uint8_t tail[7] = {0x00, 0x20, 0x00, 0x00, 0x01, 0x01, 0x01};
+
+  /* Exact INS 0x2A payload and random fields. */
+  mock_reset(&m);
+  test_rand_fail = 0;
+  test_rand_next = 0x01;
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  mock_ok(&m);
+  CHECK(seedkeeper_setup_card(&sk, "2468") == 0);
+  CHECK(m.apdu_count == 1);
+  CHECK(m.apdu[0][0] == SEEDKEEPER_CLA);
+  CHECK(m.apdu[0][1] == SEEDKEEPER_INS_SETUP);
+  CHECK(m.apdu[0][2] == 0x00 && m.apdu[0][3] == 0x00);
+  CHECK(m.apdu[0][4] == 76); /* 72 + 4-byte PIN */
+  {
+    const uint8_t *d = m.apdu[0] + 5;
+    static const uint8_t head[] = {0x08, 'M', 'u', 's', 'c', 'l', 'e', '0',
+                                   '0', 0x05, 0x01, 0x04, '2', '4', '6',
+                                   '8', 0x10};
+    CHECK(memcmp(d, head, sizeof(head)) == 0);
+    for (int i = 0; i < 16; i++)
+      CHECK(d[17 + i] == (uint8_t)(0x01 + i));
+    CHECK(d[33] == 0x01 && d[34] == 0x01 && d[35] == 0x10);
+    for (int i = 0; i < 16; i++)
+      CHECK(d[36 + i] == (uint8_t)(0x11 + i));
+    CHECK(d[52] == 0x10);
+    for (int i = 0; i < 16; i++)
+      CHECK(d[53 + i] == (uint8_t)(0x21 + i));
+    CHECK(memcmp(d + 69, tail, sizeof(tail)) == 0);
+  }
+  CHECK(sk.pin[0] == '\0' && sk.pin_verified == 0);
+
+  /* Local validation and random failure send zero APDUs. */
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  CHECK(seedkeeper_setup_card(&sk, "123") == SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(seedkeeper_setup_card(&sk, "1234\n") == SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(seedkeeper_setup_card(&sk, "12345678901234567") ==
+        SEEDKEEPER_ERR_ARGUMENT);
+  test_rand_fail = 1;
+  CHECK(seedkeeper_setup_card(&sk, "2468") == SEEDKEEPER_ERR_RANDOM);
+  test_rand_fail = 0;
+  CHECK(m.apdu_count == 0);
+
+  /* Exact INS 0x44 layout and session cache update. */
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  mock_ok(&m);
+  CHECK(seedkeeper_change_pin(&sk, "1234", "abcd") == 0);
+  CHECK(m.apdu_count == 1);
+  CHECK(m.apdu[0][1] == SEEDKEEPER_INS_CHANGE_PIN);
+  CHECK(m.apdu[0][2] == 0 && m.apdu[0][3] == 0);
+  CHECK(m.apdu[0][4] == 10);
+  CHECK(memcmp(m.apdu[0] + 5, "\x04" "1234" "\x04" "abcd", 10) == 0);
+  CHECK(strcmp(sk.pin, "abcd") == 0 && sk.pin_verified == 1);
+
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  CHECK(seedkeeper_change_pin(&sk, "1234", "1234") ==
+        SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(seedkeeper_change_pin(&sk, "123", "abcd") ==
+        SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(seedkeeper_change_pin(&sk, "1234", "ab\x01d") ==
+        SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(m.apdu_count == 0);
+
+  /* Wrong old PIN and blocked status keep last_sw. */
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  mock_sw(&m, 0x63C4);
+  CHECK(seedkeeper_change_pin(&sk, "0000", "abcd") ==
+        SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == 0x63C4 && sk.pin_verified == 0);
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  mock_sw(&m, SEEDKEEPER_SW_PIN_BLOCKED);
+  CHECK(seedkeeper_change_pin(&sk, "1234", "abcd") ==
+        SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_PIN_BLOCKED);
+
+  /* Exact bare INS 0x46 PUK and FF00 reset handling. */
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  mock_ok(&m);
+  CHECK(seedkeeper_unblock_pin(&sk, "puk1") == 0);
+  CHECK(m.apdu_count == 1 && m.apdu[0][1] == SEEDKEEPER_INS_UNBLOCK_PIN);
+  CHECK(m.apdu[0][4] == 4 && memcmp(m.apdu[0] + 5, "puk1", 4) == 0);
+  CHECK(sk.pin_verified == 0 && sk.pin[0] == '\0');
+
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  mock_sw(&m, SEEDKEEPER_SW_RESET_TO_FACTORY);
+  CHECK(seedkeeper_unblock_pin(&sk, "puk1") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_RESET_TO_FACTORY);
+  CHECK(sk.pin_verified == 0 && sk.pin[0] == '\0');
+
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  CHECK(seedkeeper_unblock_pin(&sk, "12") == SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(m.apdu_count == 0);
+
+  /* Downgrade refusal covers SETUP/CHANGE/UNBLOCK before any APDU. */
+  mock_reset(&m);
+  seedkeeper_init(&sk, (kern_seedkeeper_transport_t){.transmit = mock_transmit},
+                  &m);
+  seedkeeper_require_secure_channel(&sk, 1);
+  sk.needs_secure_channel = 0;
+  test_rand_next = 0x01;
+  CHECK(seedkeeper_setup_card(&sk, "2468") == SEEDKEEPER_ERR_DOWNGRADE);
+  CHECK(seedkeeper_change_pin(&sk, "1234", "2468") ==
+        SEEDKEEPER_ERR_DOWNGRADE);
+  CHECK(seedkeeper_unblock_pin(&sk, "puk1") == SEEDKEEPER_ERR_DOWNGRADE);
+  CHECK(m.apdu_count == 0);
+
+  /* New status words decode without touching existing messages. */
+  {
+    char text[64];
+    seedkeeper_describe_status(0x63C0, text, sizeof(text));
+    CHECK(strcmp(text, "PIN is incorrect, 0 tries left") == 0);
+    seedkeeper_describe_status(SEEDKEEPER_SW_SETUP_ALREADY_DONE, text,
+                               sizeof(text));
+    CHECK(strstr(text, "setup already done") != NULL);
+    seedkeeper_describe_status(SEEDKEEPER_SW_RESET_TO_FACTORY, text,
+                               sizeof(text));
+    CHECK(strstr(text, "reset to factory") != NULL);
+  }
+}
+
 int main(void) {
   test_select_and_pin();
   test_memory_status();
@@ -616,6 +775,7 @@ int main(void) {
   test_bip39();
   test_generate();
   test_plain_secret();
+  test_setup_change_unblock();
   test_errors();
 
   if (failures) {

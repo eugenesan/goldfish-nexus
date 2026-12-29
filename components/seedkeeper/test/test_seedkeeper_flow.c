@@ -51,6 +51,10 @@ typedef struct {
   int count;
   int pin_valid;
   int setup_done;
+  int pin_tries;
+  int puk_tries;
+  char pin[17];
+  char puk[17];
   uint16_t next_id;
   int list_index;
   /* import in progress */
@@ -67,12 +71,49 @@ typedef struct {
   size_t export_offset;
   size_t export_total;
   int generated;
+  /* setup/change/reset assertions */
+  int tx_count;
+  int setup_count;
+  int change_count;
+  int reset_count;
+  uint8_t last_setup_puk[16];
+  uint8_t last_setup_pin1[16];
+  uint8_t last_setup_puk1[16];
 } applet_t;
 
 static void applet_reset(applet_t *a) {
   memset(a, 0, sizeof(*a));
   a->next_id = 0x0001;
   a->setup_done = 1;
+  a->pin_tries = 5;
+  a->puk_tries = 1;
+  snprintf(a->pin, sizeof(a->pin), "%s", "123456");
+  snprintf(a->puk, sizeof(a->puk), "%s", "testpuk1");
+}
+
+static void applet_blank(applet_t *a) {
+  memset(a, 0, sizeof(*a));
+  a->next_id = 0x0001;
+  a->setup_done = 0;
+  a->pin_tries = 0;
+  a->puk_tries = 0;
+}
+
+/* Deterministic/failing random source for setup tests (strong override of
+ * the weak host default in seedkeeper.c). */
+static int test_rand_fail;
+static uint8_t test_rand_next;
+int seedkeeper_random_bytes(uint8_t *out, size_t len) {
+  if (!out && len)
+    return -1;
+  if (test_rand_fail) {
+    if (out && len)
+      memset(out, 0, len);
+    return -1;
+  }
+  for (size_t i = 0; i < len; i++)
+    out[i] = (uint8_t)(test_rand_next++);
+  return 0;
 }
 
 static applet_secret_t *applet_find(applet_t *a, uint16_t id) {
@@ -149,6 +190,85 @@ static size_t applet_generate_seed(applet_t *a, uint8_t seed_size,
   return 6;
 }
 
+static void applet_reset_factory(applet_t *a) {
+  a->count = 0;
+  a->next_id = 0x0001;
+  a->setup_done = 0;
+  a->pin_valid = 0;
+  a->pin_tries = 5; /* OwnerPIN resets to the hardcoded PIN; unusable before setup */
+  a->puk_tries = 0;
+  snprintf(a->pin, sizeof(a->pin), "%s", "Muscle00");
+  memset(a->puk, 0, sizeof(a->puk));
+  a->list_index = 0;
+  a->import_open = 0;
+  a->export_open = 0;
+  a->reset_count++;
+}
+
+static int applet_setup(applet_t *a, const uint8_t *data, size_t len,
+                        uint16_t *sw) {
+  size_t pos = 0;
+  if (a->setup_done) {
+    *sw = SEEDKEEPER_SW_SETUP_ALREADY_DONE;
+    return 0;
+  }
+  /* Exact Krux/pysatochip/SeedKeeper setup layout assertions. */
+  if (len < 9 || data[pos++] != 0x08 ||
+      memcmp(data + pos, "Muscle00", 8) != 0) {
+    *sw = 0x6A80;
+    return 0;
+  }
+  pos += 8;
+  if (pos + 3 > len)
+    goto bad;
+  if (data[pos++] != SEEDKEEPER_PIN_TRIES_DEFAULT)
+    goto bad;
+  if (data[pos++] != 0x01)
+    goto bad;
+  uint8_t pin_len = data[pos++];
+  if (pin_len < SEEDKEEPER_PIN_MIN || pin_len > SEEDKEEPER_PIN_MAX ||
+      pos + pin_len + 1 > len)
+    goto bad;
+  const uint8_t *pin = data + pos;
+  pos += pin_len;
+  uint8_t puk_len = data[pos++];
+  if (puk_len != 16 || pos + puk_len + 3 > len)
+    goto bad;
+  const uint8_t *puk = data + pos;
+  pos += puk_len;
+  if (data[pos++] != 0x01 || data[pos++] != 0x01)
+    goto bad;
+  uint8_t pin1_len = data[pos++];
+  if (pin1_len != 16 || pos + pin1_len + 1 > len)
+    goto bad;
+  const uint8_t *pin1 = data + pos;
+  pos += pin1_len;
+  uint8_t puk1_len = data[pos++];
+  if (puk1_len != 16 || pos + puk1_len + 7 > len)
+    goto bad;
+  const uint8_t *puk1 = data + pos;
+  pos += puk1_len;
+  static const uint8_t tail[7] = {0x00, 0x20, 0x00, 0x00, 0x01, 0x01, 0x01};
+  if (pos + 7 != len || memcmp(data + pos, tail, 7) != 0)
+    goto bad;
+  memcpy(a->pin, pin, pin_len);
+  a->pin[pin_len] = '\0';
+  memcpy(a->puk, puk, 16);
+  a->puk[16] = '\0';
+  memcpy(a->last_setup_puk, puk, 16);
+  memcpy(a->last_setup_pin1, pin1, 16);
+  memcpy(a->last_setup_puk1, puk1, 16);
+  a->pin_tries = SEEDKEEPER_PIN_TRIES_DEFAULT;
+  a->puk_tries = 1;
+  a->pin_valid = 0;
+  a->setup_done = 1;
+  a->setup_count++;
+  return 0;
+bad:
+  *sw = 0x6A80;
+  return 0;
+}
+
 static int applet_transmit(void *ctx, const uint8_t *apdu, size_t apdu_len,
                            uint8_t *resp, size_t *resp_len, uint8_t *sw1,
                            uint8_t *sw2) {
@@ -161,6 +281,7 @@ static int applet_transmit(void *ctx, const uint8_t *apdu, size_t apdu_len,
   size_t out = 0;
 
   (void)apdu_len;
+  a->tx_count++;
   put_sw(sw1, sw2, 0x9000);
 
   if (ins == 0xA4) { /* SELECT */
@@ -178,8 +299,8 @@ static int applet_transmit(void *ctx, const uint8_t *apdu, size_t apdu_len,
     resp[1] = 0x02;
     resp[2] = 0x00;
     resp[3] = 0x01;
-    resp[4] = 5;
-    resp[5] = 0;
+    resp[4] = a->setup_done ? (uint8_t)a->pin_tries : 0;
+    resp[5] = a->setup_done ? (uint8_t)a->puk_tries : 0;
     resp[6] = 0;
     resp[7] = 0;
     resp[8] = 0;
@@ -190,13 +311,123 @@ static int applet_transmit(void *ctx, const uint8_t *apdu, size_t apdu_len,
     out = 13;
     goto done;
   }
-  if (ins == 0x42) { /* VERIFY_PIN: the one command allowed without it */
-    if (len >= 4 && len <= 16 && memcmp(data, "123456", len) == 0) {
+  if (ins == SEEDKEEPER_INS_SETUP) {
+    if (p1 != 0 || p2 != 0) {
+      put_sw(sw1, sw2, 0x6A86);
+      goto done;
+    }
+    uint16_t sw = 0x9000;
+    applet_setup(a, data, len, &sw);
+    put_sw(sw1, sw2, sw);
+    goto done;
+  }
+  if (ins == 0x42) { /* VERIFY_PIN */
+    if (!a->setup_done) {
+      put_sw(sw1, sw2, SEEDKEEPER_SW_SETUP_NOT_DONE);
+      goto done;
+    }
+    if (len < 4 || len > 16) {
+      put_sw(sw1, sw2, 0x9C0F);
+      goto done;
+    }
+    if (a->pin_tries <= 0) {
+      put_sw(sw1, sw2, SEEDKEEPER_SW_PIN_BLOCKED);
+      goto done;
+    }
+    if (len == strlen(a->pin) && memcmp(data, a->pin, len) == 0) {
       a->pin_valid = 1;
+      a->pin_tries = SEEDKEEPER_PIN_TRIES_DEFAULT;
     } else {
       a->pin_valid = 0;
-      put_sw(sw1, sw2, 0x63C2);
+      a->pin_tries--;
+      put_sw(sw1, sw2, (uint16_t)(SEEDKEEPER_SW_PIN_FAILED |
+                                  (a->pin_tries & 0xF)));
     }
+    goto done;
+  }
+  if (ins == SEEDKEEPER_INS_CHANGE_PIN) { /* INS 0x44 */
+    if (p1 != 0 || p2 != 0) {
+      put_sw(sw1, sw2, p1 ? 0x9C10 : 0x9C11);
+      goto done;
+    }
+    if (!a->setup_done) {
+      put_sw(sw1, sw2, SEEDKEEPER_SW_SETUP_NOT_DONE);
+      goto done;
+    }
+    if (len < 4) {
+      put_sw(sw1, sw2, 0x9C0F);
+      goto done;
+    }
+    size_t pos = 0;
+    uint8_t old_len = data[pos++];
+    if (old_len < 4 || old_len > 16 || pos + old_len + 1 > len) {
+      put_sw(sw1, sw2, 0x9C0F);
+      goto done;
+    }
+    const uint8_t *oldp = data + pos;
+    pos += old_len;
+    uint8_t new_len = data[pos++];
+    if (new_len < 4 || new_len > 16 || pos + new_len != len) {
+      put_sw(sw1, sw2, 0x9C0F);
+      goto done;
+    }
+    const uint8_t *newp = data + pos;
+    if (a->pin_tries <= 0) {
+      put_sw(sw1, sw2, SEEDKEEPER_SW_PIN_BLOCKED);
+      goto done;
+    }
+    if (old_len == strlen(a->pin) && memcmp(oldp, a->pin, old_len) == 0) {
+      memcpy(a->pin, newp, new_len);
+      a->pin[new_len] = '\0';
+      a->pin_tries = SEEDKEEPER_PIN_TRIES_DEFAULT;
+      a->pin_valid = 1;
+      a->change_count++;
+    } else {
+      a->pin_valid = 0;
+      a->pin_tries--;
+      put_sw(sw1, sw2, (uint16_t)(SEEDKEEPER_SW_PIN_FAILED |
+                                  (a->pin_tries & 0xF)));
+    }
+    goto done;
+  }
+  if (ins == SEEDKEEPER_INS_UNBLOCK_PIN) { /* INS 0x46, bare PUK */
+    if (p1 != 0 || p2 != 0) {
+      put_sw(sw1, sw2, p1 ? 0x9C10 : 0x9C11);
+      goto done;
+    }
+    if (!a->setup_done) {
+      put_sw(sw1, sw2, SEEDKEEPER_SW_SETUP_NOT_DONE);
+      goto done;
+    }
+    if (len < 4 || len > 16) {
+      put_sw(sw1, sw2, 0x9C0F);
+      goto done;
+    }
+    if (a->pin_tries != 0) {
+      put_sw(sw1, sw2, SEEDKEEPER_SW_OPERATION_NOT_ALLOWED);
+      goto done;
+    }
+    if (a->puk_tries <= 0) {
+      put_sw(sw1, sw2, SEEDKEEPER_SW_PIN_BLOCKED);
+      goto done;
+    }
+    if (len == strlen(a->puk) && memcmp(data, a->puk, len) == 0) {
+      a->pin_tries = SEEDKEEPER_PIN_TRIES_DEFAULT;
+      a->pin_valid = 0;
+    } else {
+      a->puk_tries--;
+      if (a->puk_tries <= 0) {
+        applet_reset_factory(a);
+        put_sw(sw1, sw2, SEEDKEEPER_SW_RESET_TO_FACTORY);
+      } else {
+        put_sw(sw1, sw2, (uint16_t)(SEEDKEEPER_SW_PIN_FAILED |
+                                    (a->puk_tries & 0xF)));
+      }
+    }
+    goto done;
+  }
+  if (!a->setup_done) {
+    put_sw(sw1, sw2, SEEDKEEPER_SW_SETUP_NOT_DONE);
     goto done;
   }
   if (!a->pin_valid) {
@@ -544,6 +775,7 @@ static void test_manage_flow(void) {
   CHECK(seedkeeper_card_status(&sk, &status) == 0);
   CHECK(status.setup_done == 1);
   CHECK(status.pin_tries_left == 5);
+  CHECK(status.puk_tries_left == 1);
 
   CHECK(seedkeeper_memory_status(&sk, &mem) == 0);
   CHECK(mem.nb_secrets == 2);
@@ -559,10 +791,224 @@ static void test_manage_flow(void) {
   CHECK(seedkeeper_reset_secret(&sk, 0x7777) == 1);
 }
 
+
+/* First-time setup (INS 0x2A) on a blank applet, discarded random PUK,
+ * strict payload, local validation and random fail-closed. */
+static void test_setup_flow(void) {
+  applet_t a;
+  kern_seedkeeper_t sk;
+  kern_seedkeeper_card_status_t status;
+  int tx;
+
+  applet_blank(&a);
+  test_rand_fail = 0;
+  test_rand_next = 0x10;
+  seedkeeper_init(
+      &sk, (kern_seedkeeper_transport_t){.transmit = applet_transmit}, &a);
+
+  CHECK(seedkeeper_card_status(&sk, &status) == 0);
+  CHECK(status.setup_done == 0);
+  CHECK(status.pin_tries_left == 0);
+  CHECK(status.puk_tries_left == 0);
+
+  tx = a.tx_count;
+  CHECK(seedkeeper_setup_card(&sk, "123") == SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(seedkeeper_setup_card(&sk, "1234\n") == SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(seedkeeper_setup_card(&sk, "12345678901234567") ==
+        SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(a.tx_count == tx && a.setup_done == 0);
+
+  test_rand_fail = 1;
+  CHECK(seedkeeper_setup_card(&sk, "2468") == SEEDKEEPER_ERR_RANDOM);
+  CHECK(a.tx_count == tx && a.setup_done == 0 && a.setup_count == 0);
+  test_rand_fail = 0;
+
+  test_rand_next = 0x10;
+  CHECK(seedkeeper_setup_card(&sk, "2468") == 0);
+  CHECK(a.tx_count == tx + 1);
+  CHECK(a.setup_count == 1 && a.setup_done == 1);
+  CHECK(strcmp(a.pin, "2468") == 0);
+  CHECK(a.pin_tries == 5 && a.puk_tries == 1);
+  /* Three independent 16-byte random values never shown/stored in sk. */
+  for (int i = 0; i < 16; i++) {
+    CHECK(a.last_setup_puk[i] == (uint8_t)(0x10 + i));
+    CHECK(a.last_setup_pin1[i] == (uint8_t)(0x20 + i));
+    CHECK(a.last_setup_puk1[i] == (uint8_t)(0x30 + i));
+  }
+  CHECK(memcmp(a.puk, a.last_setup_puk, 16) == 0);
+  CHECK(sk.pin[0] == '\0' && sk.pin_verified == 0);
+
+  CHECK(seedkeeper_card_status(&sk, &status) == 0);
+  CHECK(status.setup_done == 1);
+  CHECK(status.pin_tries_left == 5);
+  CHECK(status.puk_tries_left == 1);
+
+  /* Second setup is refused by the applet; the session layer checks
+   * GET_STATUS before ever calling this. */
+  tx = a.tx_count;
+  CHECK(seedkeeper_setup_card(&sk, "9999") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_SETUP_ALREADY_DONE);
+  CHECK(a.tx_count == tx + 1 && a.setup_count == 1);
+  CHECK(strcmp(a.pin, "2468") == 0);
+
+  /* The caller logs in via VERIFY_PIN after setup. */
+  CHECK(seedkeeper_verify_pin(&sk, "2468") == 0);
+  CHECK(sk.pin_verified == 1);
+  CHECK(seedkeeper_verify_pin(&sk, "0000") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == 0x63C4);
+  CHECK(seedkeeper_card_status(&sk, &status) == 0);
+  CHECK(status.pin_tries_left == 4 && status.puk_tries_left == 1);
+}
+
+/* Change PIN (INS 0x44): secrets stay, wrong old burns one try, blocked
+ * path surfaces 9C0C, malformed/new==old send no APDU. */
+static void test_change_pin_flow(void) {
+  applet_t a;
+  kern_seedkeeper_t sk;
+  uint8_t blob[4] = {0x00, 0xAA, 0xBB, 0xCC};
+  uint8_t fp[SEEDKEEPER_FINGERPRINT_SIZE];
+  uint8_t out[16];
+  size_t out_len;
+  uint16_t id = 0;
+  int tx;
+
+  applet_reset(&a);
+  seedkeeper_init(
+      &sk, (kern_seedkeeper_transport_t){.transmit = applet_transmit}, &a);
+  CHECK(seedkeeper_refresh(&sk) == 0);
+  CHECK(seedkeeper_verify_pin(&sk, "123456") == 0);
+  CHECK(seedkeeper_import_secret(&sk, SEEDKEEPER_TYPE_DATA, 0, "keep", blob,
+                                 sizeof(blob), &id, fp) == 0);
+  CHECK(a.count == 1);
+
+  tx = a.tx_count;
+  CHECK(seedkeeper_change_pin(&sk, "123456", "123456") ==
+        SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(seedkeeper_change_pin(&sk, "123", "2468") == SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(seedkeeper_change_pin(&sk, "123456", "24\n8") ==
+        SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(a.tx_count == tx && a.change_count == 0);
+
+  /* Wrong current PIN burns exactly one attempt; secrets untouched. */
+  CHECK(seedkeeper_change_pin(&sk, "000000", "2468") ==
+        SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == 0x63C4);
+  CHECK(sk.pin_verified == 0);
+  CHECK(a.pin_tries == 4 && a.change_count == 0);
+  CHECK(a.count == 1 && strcmp(a.pin, "123456") == 0);
+
+  /* Correct current PIN: new PIN cached, tries reset, secrets kept. */
+  CHECK(seedkeeper_change_pin(&sk, "123456", "2468") == 0);
+  CHECK(strcmp(sk.pin, "2468") == 0);
+  CHECK(sk.pin_verified == 1);
+  CHECK(strcmp(a.pin, "2468") == 0);
+  CHECK(a.pin_tries == 5 && a.change_count == 1 && a.count == 1);
+  out_len = sizeof(out);
+  CHECK(seedkeeper_export_secret(&sk, id, out, &out_len) == 0);
+  CHECK(out_len == sizeof(blob) && memcmp(out, blob, sizeof(blob)) == 0);
+
+  /* Old PIN is now wrong (burns one); new PIN works. */
+  CHECK(seedkeeper_verify_pin(&sk, "123456") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == 0x63C4);
+  CHECK(seedkeeper_verify_pin(&sk, "2468") == 0);
+  CHECK(a.pin_tries == 5);
+
+  /* Burn the PIN to blocked, then change reports 9C0C without changing. */
+  for (int i = 0; i < 5; i++) {
+    CHECK(seedkeeper_verify_pin(&sk, "0000") == SEEDKEEPER_ERR_STATUS);
+  }
+  CHECK(sk.last_sw == 0x63C0);
+  CHECK(a.pin_tries == 0);
+  CHECK(seedkeeper_verify_pin(&sk, "2468") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_PIN_BLOCKED);
+  tx = a.tx_count;
+  CHECK(seedkeeper_change_pin(&sk, "2468", "13579") ==
+        SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_PIN_BLOCKED);
+  CHECK(a.tx_count == tx + 1);
+  CHECK(strcmp(a.pin, "2468") == 0 && a.count == 1);
+}
+
+/* Unblock PIN (INS 0x46) semantics used by the v0.2 reset burn: correct
+ * PUK aborts/unblocks, wrong PUK burns to FF00 and wipes, and setup again
+ * reinitializes the card. */
+static void test_reset_burn_flow(void) {
+  applet_t a;
+  kern_seedkeeper_t sk;
+  kern_seedkeeper_card_status_t status;
+  uint8_t blob[4] = {0x00, 0xAA, 0xBB, 0xCC};
+  uint8_t fp[SEEDKEEPER_FINGERPRINT_SIZE];
+  uint16_t id = 0;
+
+  /* Correct PUK mid-burn: 9000, PIN unblocked, secrets kept. */
+  applet_reset(&a);
+  seedkeeper_init(
+      &sk, (kern_seedkeeper_transport_t){.transmit = applet_transmit}, &a);
+  CHECK(seedkeeper_refresh(&sk) == 0);
+  CHECK(seedkeeper_verify_pin(&sk, "123456") == 0);
+  CHECK(seedkeeper_import_secret(&sk, SEEDKEEPER_TYPE_DATA, 0, "keep", blob,
+                                 sizeof(blob), &id, fp) == 0);
+  /* PIN not blocked: UnblockPIN is refused 9C03, PUK counter intact. */
+  CHECK(seedkeeper_unblock_pin(&sk, "testpuk1") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_OPERATION_NOT_ALLOWED);
+  CHECK(a.puk_tries == 1 && a.count == 1);
+  /* Malformed PUK sends nothing (local policy). */
+  int tx = a.tx_count;
+  CHECK(seedkeeper_unblock_pin(&sk, "12") == SEEDKEEPER_ERR_ARGUMENT);
+  CHECK(a.tx_count == tx);
+  for (int i = 0; i < 5; i++)
+    CHECK(seedkeeper_verify_pin(&sk, "0000") == SEEDKEEPER_ERR_STATUS);
+  CHECK(a.pin_tries == 0 && sk.last_sw == 0x63C0);
+  CHECK(seedkeeper_unblock_pin(&sk, "testpuk1") == 0);
+  CHECK(a.pin_tries == 5 && sk.pin_verified == 0 && a.puk_tries == 1);
+  CHECK(a.count == 1 && strcmp(a.pin, "123456") == 0);
+  CHECK(seedkeeper_verify_pin(&sk, "123456") == 0);
+
+  /* Wrong PUK with two PUK tries: continue (63C1), then FF00 wipe. */
+  applet_reset(&a);
+  a.puk_tries = 2;
+  seedkeeper_init(
+      &sk, (kern_seedkeeper_transport_t){.transmit = applet_transmit}, &a);
+  CHECK(seedkeeper_refresh(&sk) == 0);
+  CHECK(seedkeeper_verify_pin(&sk, "123456") == 0);
+  CHECK(seedkeeper_import_secret(&sk, SEEDKEEPER_TYPE_DATA, 0, "gone", blob,
+                                 sizeof(blob), &id, fp) == 0);
+  for (int i = 0; i < 5; i++)
+    CHECK(seedkeeper_verify_pin(&sk, "0000") == SEEDKEEPER_ERR_STATUS);
+  CHECK(a.pin_tries == 0);
+  CHECK(seedkeeper_unblock_pin(&sk, "wrongpuk") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == 0x63C1);
+  CHECK(a.puk_tries == 1 && a.setup_done == 1 && a.count == 1);
+  CHECK(seedkeeper_unblock_pin(&sk, "wrongpuk") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_RESET_TO_FACTORY);
+  CHECK(a.setup_done == 0 && a.count == 0 && a.reset_count == 1);
+  CHECK(sk.pin[0] == '\0');
+  CHECK(seedkeeper_card_status(&sk, &status) == 0);
+  CHECK(status.setup_done == 0);
+  CHECK(status.pin_tries_left == 0 && status.puk_tries_left == 0);
+  /* Old setup commands are refused until setup again. */
+  CHECK(seedkeeper_verify_pin(&sk, "123456") == SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_SETUP_NOT_DONE);
+  CHECK(seedkeeper_change_pin(&sk, "123456", "2468") ==
+        SEEDKEEPER_ERR_STATUS);
+  CHECK(sk.last_sw == SEEDKEEPER_SW_SETUP_NOT_DONE);
+
+  /* The wiped card can be set up again with a new PIN. */
+  test_rand_fail = 0;
+  test_rand_next = 0x40;
+  CHECK(seedkeeper_setup_card(&sk, "2468") == 0);
+  CHECK(a.setup_done == 1 && a.setup_count == 1 && a.count == 0);
+  CHECK(a.pin_tries == 5 && a.puk_tries == 1);
+  CHECK(seedkeeper_verify_pin(&sk, "2468") == 0);
+}
+
 int main(void) {
   test_new_seed_flow();
   test_backup_flow();
   test_manage_flow();
+  test_setup_flow();
+  test_change_pin_flow();
+  test_reset_burn_flow();
 
   if (failures) {
     fprintf(stderr, "seedkeeper flows: %d checks failed\n", failures);

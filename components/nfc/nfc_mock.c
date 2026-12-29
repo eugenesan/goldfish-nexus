@@ -41,9 +41,13 @@ typedef struct {
   mock_secret_t secrets[MOCK_MAX_SECRETS];
   int count;
   int initialised;
+  int setup_done;
   int pin_valid;
   int pin_tries;
+  int puk_tries;
   char pin[SEEDKEEPER_PIN_MAX + 1];
+  uint8_t puk[16];
+  size_t puk_len;
   uint16_t next_id;
   int list_index;
   int import_open;
@@ -246,11 +250,20 @@ static void preload_seed(uint16_t id, const char *label,
   s->len = payload_len;
 }
 
+static void fill_default_puk(uint8_t puk[16]) {
+  for (int i = 0; i < 16; i++)
+    puk[i] = (uint8_t)(0x5a + i * 7);
+}
+
 static void mock_init(void) {
   if (card.initialised)
     return;
   card.initialised = 1;
+  card.setup_done = 1;
   card.pin_tries = 5;
+  card.puk_tries = 1;
+  card.puk_len = 16;
+  fill_default_puk(card.puk);
   card.next_id = 1;
   snprintf(card.pin, sizeof(card.pin), "%s",
            getenv("GOLDFISH_NFC_MOCK_PIN") ? getenv("GOLDFISH_NFC_MOCK_PIN")
@@ -305,6 +318,69 @@ void kern_nfc_mock_reset(void) {
   memset(mock_saves, 0, sizeof(mock_saves));
   memset(mock_deletes, 0, sizeof(mock_deletes));
   mock_init();
+}
+
+static void mock_card_blank(mock_card_t *c) {
+  memset(c, 0, sizeof(*c));
+  c->initialised = 1;
+  c->setup_done = 0;
+  c->next_id = 1;
+}
+
+void kern_nfc_mock_blank(void) {
+  memset(cards, 0, sizeof(cards));
+  active_card = 0;
+  mock_card_blank(&cards[0]);
+  mock_card_blank(&cards[1]);
+  mock_delay_ms = 0;
+  mock_cancelled = 0;
+  mock_drop_after_login = 0;
+  mock_swap_on_drop = 0;
+  mock_login_seen = 0;
+  mock_drop_done = 0;
+  mock_replay_on = 0;
+  mock_drop_next_armed = 0;
+  mock_drop_next_swap = 0;
+  mock_replay_have = 0;
+  mock_replay_len = 0;
+  memset(mock_pin_sent, 0, sizeof(mock_pin_sent));
+  memset(mock_saves, 0, sizeof(mock_saves));
+  memset(mock_deletes, 0, sizeof(mock_deletes));
+}
+
+void kern_nfc_mock_set_tries(int pin_tries, int puk_tries) {
+  mock_init();
+  card.pin_tries = pin_tries;
+  card.puk_tries = puk_tries;
+}
+
+void kern_nfc_mock_get_status(int which, int *setup_done, int *pin_tries,
+                              int *puk_tries, int *secrets) {
+  int idx = which ? 1 : 0;
+  if (idx == active_card)
+    mock_init();
+  mock_card_t *c = &cards[idx];
+  if (setup_done) *setup_done = c->setup_done;
+  if (pin_tries) *pin_tries = c->setup_done ? c->pin_tries : 0;
+  if (puk_tries) *puk_tries = c->setup_done ? c->puk_tries : 0;
+  if (secrets) *secrets = c->count;
+}
+
+static void mock_reset_factory(void) {
+  card.secrets[0].id = 0;
+  memset(card.secrets, 0, sizeof(card.secrets));
+  card.count = 0;
+  card.next_id = 1;
+  card.setup_done = 0;
+  card.pin_valid = 0;
+  card.pin_tries = 5;
+  card.puk_tries = 0;
+  card.puk_len = 0;
+  memset(card.puk, 0, sizeof(card.puk));
+  snprintf(card.pin, sizeof(card.pin), "%s", "Muscle00");
+  card.list_index = 0;
+  card.import_open = 0;
+  card.export_open = 0;
 }
 
 static mock_secret_t *find_secret(uint16_t id) {
@@ -375,17 +451,17 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
   if (ins == 0x3C) { /* GET_STATUS */
     if (cap < 13)
       return 0;
-    resp[0] = 0x01; /* protocol major */
-    resp[1] = 0x00; /* protocol minor */
-    resp[2] = 0x01; /* applet major */
-    resp[3] = 0x00; /* applet minor */
-    resp[4] = (uint8_t)card.pin_tries;
-    resp[5] = 0;
+    resp[0] = 0x00; /* protocol major */
+    resp[1] = 0x02; /* protocol minor */
+    resp[2] = 0x00; /* applet major */
+    resp[3] = 0x01; /* applet minor */
+    resp[4] = card.setup_done ? (uint8_t)card.pin_tries : 0;
+    resp[5] = card.setup_done ? (uint8_t)card.puk_tries : 0;
     resp[6] = 0;
     resp[7] = 0;
     resp[8] = 0;
     resp[9] = 1;
-    resp[10] = 1; /* setup done */
+    resp[10] = card.setup_done ? 1 : 0;
     resp[11] = 1; /* needs secure channel */
     resp[12] = 0;
     return 13;
@@ -400,13 +476,80 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
     return 0;
   }
 
+  if (ins == SEEDKEEPER_INS_SETUP) { /* INS 0x2A */
+    if (p1 != 0 || p2 != 0) {
+      *sw = 0x6A86;
+      return 0;
+    }
+    if (card.setup_done) {
+      *sw = SEEDKEEPER_SW_SETUP_ALREADY_DONE;
+      return 0;
+    }
+    size_t pos = 0;
+    if (len < 9 || data[pos++] != 0x08 ||
+        memcmp(data + pos, "Muscle00", 8) != 0)
+      goto bad_setup;
+    pos += 8;
+    if (pos + 3 > len || data[pos++] != SEEDKEEPER_PIN_TRIES_DEFAULT ||
+        data[pos++] != 0x01)
+      goto bad_setup;
+    {
+      uint8_t pin_len = data[pos++];
+      if (pin_len < SEEDKEEPER_PIN_MIN || pin_len > SEEDKEEPER_PIN_MAX ||
+          pos + pin_len + 1 > len)
+        goto bad_setup;
+      const uint8_t *pinp = data + pos;
+      pos += pin_len;
+      uint8_t puk_len = data[pos++];
+      if (puk_len != 16 || pos + puk_len + 3 > len)
+        goto bad_setup;
+      const uint8_t *pukp = data + pos;
+      pos += puk_len;
+      if (data[pos++] != 0x01 || data[pos++] != 0x01)
+        goto bad_setup;
+      uint8_t pin1_len = data[pos++];
+      if (pin1_len != 16 || pos + pin1_len + 1 > len)
+        goto bad_setup;
+      pos += pin1_len;
+      uint8_t puk1_len = data[pos++];
+      if (puk1_len != 16 || pos + puk1_len + 7 > len)
+        goto bad_setup;
+      pos += puk1_len;
+      static const uint8_t tail[7] = {0x00, 0x20, 0x00, 0x00,
+                                      0x01, 0x01, 0x01};
+      if (pos + 7 != len || memcmp(data + pos, tail, 7) != 0)
+        goto bad_setup;
+      memcpy(card.pin, pinp, pin_len);
+      card.pin[pin_len] = '\0';
+      memcpy(card.puk, pukp, 16);
+      card.puk_len = 16;
+      card.pin_tries = SEEDKEEPER_PIN_TRIES_DEFAULT;
+      card.puk_tries = 1;
+      card.pin_valid = 0;
+      card.setup_done = 1;
+      card.count = 0;
+      card.next_id = 1;
+      card.list_index = 0;
+      card.import_open = 0;
+      card.export_open = 0;
+      return 0;
+    }
+  bad_setup:
+    *sw = 0x6A80;
+    return 0;
+  }
+
   if (ins == 0x42) { /* VERIFY_PIN */
-    if (card.pin_tries <= 0) {
-      *sw = 0x9C0C;
+    if (!card.setup_done) {
+      *sw = SEEDKEEPER_SW_SETUP_NOT_DONE;
       return 0;
     }
     if (len < SEEDKEEPER_PIN_MIN || len > SEEDKEEPER_PIN_MAX) {
       *sw = 0x9C0F;
+      return 0;
+    }
+    if (card.pin_tries <= 0) {
+      *sw = SEEDKEEPER_SW_PIN_BLOCKED;
       return 0;
     }
     if (strlen(card.pin) == len && memcmp(data, card.pin, len) == 0) {
@@ -418,9 +561,95 @@ static size_t applet_command(uint8_t ins, uint8_t p1, uint8_t p2,
     } else {
       card.pin_valid = 0;
       card.pin_tries--;
-      *sw = card.pin_tries <= 0 ? 0x9C0C
-                                : (uint16_t)(0x63C0 | (card.pin_tries & 0xF));
+      *sw = (uint16_t)(0x63C0 | (card.pin_tries & 0xF));
     }
+    return 0;
+  }
+
+  if (ins == SEEDKEEPER_INS_CHANGE_PIN) { /* INS 0x44 */
+    if (p1 != 0 || p2 != 0) {
+      *sw = p1 ? 0x9C10 : 0x9C11;
+      return 0;
+    }
+    if (!card.setup_done) {
+      *sw = SEEDKEEPER_SW_SETUP_NOT_DONE;
+      return 0;
+    }
+    if (len < 4) {
+      *sw = 0x9C0F;
+      return 0;
+    }
+    size_t pos = 0;
+    uint8_t old_len = data[pos++];
+    if (old_len < SEEDKEEPER_PIN_MIN || old_len > SEEDKEEPER_PIN_MAX ||
+        pos + old_len + 1 > len) {
+      *sw = 0x9C0F;
+      return 0;
+    }
+    const uint8_t *oldp = data + pos;
+    pos += old_len;
+    uint8_t new_len = data[pos++];
+    if (new_len < SEEDKEEPER_PIN_MIN || new_len > SEEDKEEPER_PIN_MAX ||
+        pos + new_len != len) {
+      *sw = 0x9C0F;
+      return 0;
+    }
+    const uint8_t *newp = data + pos;
+    if (card.pin_tries <= 0) {
+      *sw = SEEDKEEPER_SW_PIN_BLOCKED;
+      return 0;
+    }
+    if (strlen(card.pin) == old_len && memcmp(oldp, card.pin, old_len) == 0) {
+      memcpy(card.pin, newp, new_len);
+      card.pin[new_len] = '\0';
+      card.pin_tries = SEEDKEEPER_PIN_TRIES_DEFAULT;
+      card.pin_valid = 1;
+    } else {
+      card.pin_valid = 0;
+      card.pin_tries--;
+      *sw = (uint16_t)(0x63C0 | (card.pin_tries & 0xF));
+    }
+    return 0;
+  }
+
+  if (ins == SEEDKEEPER_INS_UNBLOCK_PIN) { /* INS 0x46, bare PUK */
+    if (p1 != 0 || p2 != 0) {
+      *sw = p1 ? 0x9C10 : 0x9C11;
+      return 0;
+    }
+    if (!card.setup_done) {
+      *sw = SEEDKEEPER_SW_SETUP_NOT_DONE;
+      return 0;
+    }
+    if (len < SEEDKEEPER_PIN_MIN || len > SEEDKEEPER_PIN_MAX) {
+      *sw = 0x9C0F;
+      return 0;
+    }
+    if (card.pin_tries != 0) {
+      *sw = SEEDKEEPER_SW_OPERATION_NOT_ALLOWED;
+      return 0;
+    }
+    if (card.puk_tries <= 0) {
+      *sw = SEEDKEEPER_SW_PIN_BLOCKED;
+      return 0;
+    }
+    if (len == card.puk_len && memcmp(data, card.puk, len) == 0) {
+      card.pin_tries = SEEDKEEPER_PIN_TRIES_DEFAULT;
+      card.pin_valid = 0;
+    } else {
+      card.puk_tries--;
+      if (card.puk_tries <= 0) {
+        mock_reset_factory();
+        *sw = SEEDKEEPER_SW_RESET_TO_FACTORY;
+      } else {
+        *sw = (uint16_t)(0x63C0 | (card.puk_tries & 0xF));
+      }
+    }
+    return 0;
+  }
+
+  if (!card.setup_done) {
+    *sw = SEEDKEEPER_SW_SETUP_NOT_DONE;
     return 0;
   }
 

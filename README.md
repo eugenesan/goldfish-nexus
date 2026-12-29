@@ -41,7 +41,8 @@ Captured from the Nexus 5 dev image (release images share the same UI).
 - SeedKeeper smart card over the phone's NFC (BCM2079x): generate a
   new seed on the card, load/save mnemonics to the card, and a card
   hub (identify, info, list, delete). PIN-first with the secure
-  channel required; any printable 4–16 character PIN.
+  channel required; any printable 4–16 character PIN, hidden by default
+  with an eye button to show characters.
 - Wallet options -> Addresses: address text and QR fit one small screen;
   tapping the QR opens it full screen; the title opens an address-slot
   drop-down and the three-dot menu switches Receive/Change (active multisig
