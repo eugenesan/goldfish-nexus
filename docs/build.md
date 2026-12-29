@@ -19,8 +19,8 @@ bash scripts/build-deps.sh        # pinned LVGL/libwally sources (busybox for de
 bash scripts/build-sim.sh         # -> $GOLDFISH_NEXUS_TMP/artifacts/build/pio/sim/program
 bash scripts/run-sim.sh           # interactive X11 window (set DISPLAY)
 bash scripts/run-sim.sh --shots   # 228 deterministic PPM frames
-bash scripts/run-tests.sh         # 183 Unity tests + SeedKeeper/nexus5 host suites
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 136 e2e
+bash scripts/run-tests.sh         # 186 Unity tests + SeedKeeper/nexus5/provisioning host suites
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 164 e2e
 ```
 
 The simulator's SeedKeeper card is virtual by default: an in-memory
@@ -186,8 +186,8 @@ remain the reference and can be followed individually.
    ```
 
 4. **Wait for CI (`host` then `release-image`).**
-   - `host`: sparse goldfish checkout, simulator build, 183 Unity + host
-     suites, 136 e2e tests, two 228-frame screenshot runs compared with
+   - `host`: sparse goldfish checkout, simulator build, 186 Unity + host
+     suites, 164 e2e tests, two 228-frame screenshot runs compared with
      `diff`.
    - `release-image`: installs `scripts/setup-toolchain.sh` (pins in
      `scripts/setup-toolchain.conf`), clones the kernel branch and checks the

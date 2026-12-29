@@ -58,6 +58,7 @@ Command hooks in `components/goldfish/main_goldfish.cpp`:
 | `sign` | perform the slide-to-sign action |
 | `sk_hub_begin` | go to SeedKeeper maintenance hub |
 | `sk_hub_identify` / `sk_hub_info` / `sk_hub_list` | start the corresponding SeedKeeper action |
+| `sk_hub_setup` / `sk_hub_change_pin` / `sk_hub_reset` | start SeedKeeper setup / Change PIN / Factory reset (confirmations via `confirm 1`) |
 | `sk_begin_new` / `sk_begin_load` / `sk_begin_save` | start SeedKeeper new/load/save flow |
 | `pin 123456` | type a numeric PIN into the PIN screen and press OK (digit hook only; use touch/keyboard for letters) |
 | `sk_send_pin` | press **Send PIN** on the SeedKeeper Check card screen |

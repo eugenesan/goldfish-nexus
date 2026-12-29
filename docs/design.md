@@ -82,8 +82,8 @@ in `camera.md`; historical reports in `archive/`.
   `GOLDFISH_NEXUS_TMP/artifacts/{build,deps,tests}` (the target root may be
   the checkout itself, e.g. `GOLDFISH_NEXUS_TMP=.`); SHA-256-pinned
   downloads in the checkout's `artifacts/downloads/`.  Host baseline
-  (see `status.md`): 183 Unity unit tests plus SeedKeeper/nexus5 host
-  suites, 136 e2e tests, 228 screenshot frames.
+  (see `status.md`): 186 Unity unit tests plus SeedKeeper/nexus5 and
+  provisioning host-script suites, 164 e2e tests, 228 screenshot frames.
 
 ## Upstream snapshot
 
@@ -280,6 +280,7 @@ re-verifies unified digests.
 | `goldfish/firmware/nexus_stack.py`, `platformio.ini`, `lib/wally/config/config.h` | Compile shared `components/crypto` sources (sim/test and RP2350 board env) plus `unified_sighash.c`; host libwally config `HAVE_EXPLICIT_BZERO=1` | Unified sighash and shared crypto build; wipe-strength bzero |
 | `goldfish/firmware/test/test_unified_sighash/`, `test/fixtures/unified_sighash_vectors.h`, `test/test_psbt/test_main.cpp` | 166-vector host test + 6 unified PSBT gate/sign/verify cases | §4.7 gate |
 | `goldfish/firmware/e2e/test_nexus_features.py`, `test_seedkeeper_maintenance.py` | New e2e for SeedKeeper flows, letter PIN acceptance, PIN show-characters eye toggle and unified sign/warning/topbar layout; legacy e2e updated (`"New / Load seed"`, hamburger/power-off/power button, extra Wallet options scroll for Addresses) and address-browser coverage in `test_singlesig.py`/`test_multisig.py`; maintenance e2e covers blank-card setup, Change PIN preserving secrets, wrong-current try burn, two-confirm reset, cancel/resume, correct-PIN abort, PIN burn/PUK FF00/setup again, setup refusal on set-up/blank cards | §4.9 + SeedKeeper maintenance e2e coverage |
+| `scripts/seedkeeper-provision.py`, `seedkeeper-provision-downloads.py`, `seedkeeper-provision-requirements.sh`, `test_seedkeeper_provision.py`, `docs/seedkeeper-provisioning.md` | Host-only provisioning tooling (never linked/shipped to target): pinned CAP SHA-256 `28dbae3c…` fail-closed (loud `--allow-unverified-cap`), optional generated-XML `--build-cap` from cached Seedkeeper-Applet source/tools (no media XML execution), pygp GP install with fail-closed auth, virgin-card SELECT check, explicit `--force-reinstall` wipe warning, `delete_package` rollback, pysatochip `INS 0x2A` setup with public PIN `123456`/tries 5+1/random discarded PUK and red secure-before-secrets warning; requirements script check/install trees for Ubuntu 26.04 (`gp`/`pygp`/`cap`); pinned artifact downloader/cache under `artifacts/downloads/seedkeeper/` with exact URL+SHA-256, explicit download -> verify -> local pip `--no-index` install (no PIP URLs, no APT cache, no side-by-side scratch-tree reliance), Oracle `jc304_kit` fetched from pinned `oracle_javacard_sdks` archive only for optional `--build-cap` (not vendored due Oracle redistribution terms; normal flow uses pinned prebuilt CAP); doc covers workflow, cache groups, why `jc304_kit` is fetched, reader advice, interrupted-install recovery, reset+re-setup vs Change PIN, optional polkit rule trade-off, official pysatochip CLI and test-harness caveats; fake-module/downloader/offline-pip unit tests | Repeatable host provisioning with secure handover; host-side only, no target Python |
 
 Remaining open items (native UI metrics/fonts, release delivery test,
 real-card flow with a disposable secret, Unity/e2e dependency pinning,

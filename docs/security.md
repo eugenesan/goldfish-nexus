@@ -146,7 +146,15 @@ what remains accepted risk.
   PIN-unblock UI; the PUK is never stored or displayed (Card info shows only
   PUK tries).  Counter-burning APDUs are never blindly resent after link
   loss (GET_STATUS is re-read); PIN/PUK/random buffers are scrubbed on exit
-  paths and setup inputs are cleared on cancel/error/result.  The card
+  paths and setup inputs are cleared on cancel/error/result.  Host
+  provisioning (`scripts/seedkeeper-provision.py`) is host-only, verifies the
+  pinned CAP SHA-256 from the hash-verified artifact cache, refuses
+  non-virgin/unverified cards, fails closed on GP auth and warns loudly that
+  default PIN `123456` is public knowledge and must be changed on the signer
+  before loading real secrets; host dependencies are fetched via pinned
+  URL+SHA-256 into `artifacts/downloads/` and Python packages are installed
+  only from verified local files with pip `--no-index` (no PIP URL installs or
+  APT caching).  The card
   remains trusted at the physical level (no pairing enforcement; see §3.5).
 - **Seeds / randomness:** no local RNG is used for seed generation; entropy
   comes from physical dice rolls, coin flips, drawn/typed words, or the
@@ -486,7 +494,11 @@ g. During normal use, comparing the displayed `Device fingerprint` (About or
   and Identify does not accept it.  Use a strong 4–16 character PIN; keep the
   card physically safe; do not use untrusted or unknown cards for real seeds.
   If card-new fails or is cancelled after card writes, check SeedKeeper
-  secrets and delete any leftover `goldfish-temp` temporary secret.
+  secrets and delete any leftover `goldfish-temp` temporary secret.  Secure a
+  host-provisioned card with Change PIN before storing real secrets; remember
+  there is no PIN recovery, so a forgotten PIN means Factory reset and loss
+  of the card's secrets (the card can be set up again).  Do not provision a
+  card with a known PUK if you rely on the reset burn protection.
 - Transactions: review every recipient, amount, fee and change on the signer
   screen; compare with the wallet app.  Use `UNIFIED|ALL` only if your
   wallet requires or understands 0x21 and you accept the experimental

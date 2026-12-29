@@ -15,7 +15,7 @@ are in `archive/`.
 | repos | outer repo + fork `master` pushed (2026-12-24, SSH) |
 | dev image | `artifacts/goldfish-nexus-dev.img` (`fastboot boot` only; never flash `boot`) |
 | release image | `artifacts/goldfish-nexus-release.img` (delivered to `recovery`; build verified; camera/SeedKeeper/battery and recovery delivery/power-off hardware-validated; see `security.md` §7) |
-| host baseline | 183 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5 host suites, 136 e2e tests, 228 deterministic screenshot frames |
+| host baseline | 186 Unity unit tests + shared-crypto KATs + SeedKeeper/nexus5/provisioning host suites, 164 e2e tests, 228 deterministic screenshot frames |
 
 ## What works
 
@@ -23,7 +23,7 @@ are in `archive/`.
   the Nexus 5 (PID 1 supervisor, wipe-on-power-off, serial shells).
 - Crypto migration (`components/crypto`): mbedTLS/PSA removed; shared
   software SHA-256, public-domain SHA-1 HMAC-SHA1 and libwally `wally_aes`
-  AES-CBC; host KATs + golden `device_verify` digests, 183 Unity, 136 e2e,
+  AES-CBC; host KATs + golden `device_verify` digests, 186 Unity, 164 e2e,
   228 screenshots, two byte-identical clean release builds, on-device
   `--selftest sha`/`vectors` and real-card SeedKeeper identify/login/info/list/
   temp-generate all passed (2026-12-26).
@@ -116,7 +116,35 @@ are in `archive/`.
   cancel/resume text and `FF00` confirmation via `setup_done=0`; there is no
   PIN-unblock UI and the PUK is never stored/displayed (only PUK tries in
   Card info).  Applet status messages cover `9C07`/`9C0C`/`FF00`/`63Cx`, and
-  setup/PIN errors refer to SeedKeeper hub > Card info.
+  setup/PIN errors refer to SeedKeeper hub > Card info.  Host-only
+  provisioning tooling `scripts/seedkeeper-provision.py` (+ requirements
+  script, pinned artifact downloader/cache, fake-module/offline-pip tests,
+  `docs/seedkeeper-provisioning.md`) verifies the pinned CAP SHA-256, refuses
+  non-virgin/unverified cards, uses pygp with fail-closed auth/rollback, sets
+  the public default PIN `123456` and warns to secure on the signer. Host
+  artifacts are self-fetched and SHA-256 verified into
+  `artifacts/downloads/seedkeeper/` (no side-by-side scratch-tree reliance): CAP, pinned Python
+  stack installed via explicit download -> verify -> local pip `--no-index`
+  (`--no-deps --no-build-isolation --no-cache-dir`; no PIP URLs or APT cache),
+  optional GP jar, and optional `--build-cap` inputs (`ant-javacard.jar`,
+  Seedkeeper-Applet source, and Oracle `jc304_kit` fetched from the pinned
+  `martinpaljak/oracle_javacard_sdks` archive rather than vendored due Oracle
+  redistribution terms; only needed for the optional build tier).  Validated on the Ubuntu 26.04 host over a contact USB
+  CCID reader with the real shared card on 2026-12-29: requirements
+  `--check-only` reports pygp tree OK (three independent trees `gp`/`pygp`/
+  `cap`; `pcscd` accepted via active `pcscd.socket` or service, since Ubuntu
+  socket-activates it with `--auto-exit`); all user
+  applets (SeedKeeper, SatoChip, RNG test applet) were GP-uninstalled leaving
+  ISD/system packages; `seedkeeper-provision.py` installed the pinned CAP
+  (8 KB `1FFF`), set up `123456` with tries 5/1 and confirmed the fresh applet
+  (new authentikey fingerprint, Logs 0, Secrets 0); rerunning the script
+  refused the now non-virgin card before writes.  On-device verification:
+  Identify, login `123456`, Card Info Protocol 0.2 / Setup done / PIN 5 /
+  PUK 1 / Secrets 0 / Memory 8191, Change PIN `123456` -> `2468` and back to
+  `123456` succeeded (one transient NFC link drop wedged the dev NFC stack
+  until reboot and left the card at `2468`; a wrong `123456` probe burned one
+  try, login `2468` reset tries to 5, and the change back succeeded).  The
+  card is left set up with PIN `123456`, Secrets 0, logs 1, 8 KB memory.
 - Battery/charger: MAX17040/BQ24190/PM8941 SMBB/extcon drivers are explicit
   in both kernel configs and enforced by the kernel build gate (release
   config trim cannot silently drop the battery indicator again); battery
@@ -195,9 +223,9 @@ are in `archive/`.
 bash scripts/setup-upstream.sh      # init goldfish/ submodule (sparse+blobless)
 bash scripts/build-deps.sh
 bash scripts/build-sim.sh
-bash scripts/run-tests.sh                    # 183 Unity + crypto KATs + SeedKeeper/nexus5 host tests
+bash scripts/run-tests.sh                    # 186 Unity + crypto KATs + SeedKeeper/nexus5/provisioning host tests
 bash scripts/run-sim.sh --shots              # 228 deterministic frames
-PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 136 e2e
+PYTHON=$(bash scripts/setup-e2e.sh) PYTHON="$PYTHON" bash scripts/run-e2e.sh -q   # 164 e2e
 SKIP_KERNEL=1 bash scripts/build-image.sh --dev
 fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
 /init --selftest sha                         # SHA-256/HMAC-SHA1/AES-CBC KATs
@@ -266,6 +294,10 @@ fastboot boot artifacts/goldfish-nexus-dev.img   # never flash boot
 - Real-card UI load/new/save/delete end-to-end on a card with a
   disposable secret (existing card secrets must not be deleted); the
   maintenance validation card was wiped/re-set-up and left with no secrets.
+- SeedKeeper host provisioning/GP path validated 2026-12-29 by uninstalling
+  all user applets from the shared card (not a separate virgin card) and
+  reinstalling the pinned CAP.  Destructive GP failure-injection/rollback
+  experiments remain mock-only unless explicitly approved.
 - `.gitmodules` still uses the HTTPS fork URL (both remotes are SSH and
   pushed); flipping it to SSH + `git submodule sync` is cosmetic.
 - Optional: Unity/e2e dependency hash pinning; screenshot PNG conversion;

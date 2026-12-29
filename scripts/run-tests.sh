@@ -48,6 +48,12 @@ make -C "$ROOT/components/nexus5/test" \
     GOLDFISH_NEXUS_TESTS="$GOLDFISH_NEXUS_TESTS" \
     LIBWALLY_ROOT="$GOLDFISH_NEXUS_LIBWALLY_DIR" test
 
+# Host-only SeedKeeper provisioning script tests (fake pygp/pysatochip/smartcard).
+if command -v python3 >/dev/null 2>&1; then
+    echo "Running SeedKeeper provisioning host-script tests..."
+    python3 "$ROOT/scripts/test_seedkeeper_provision.py"
+fi
+
 export PLATFORMIO_BUILD_DIR="$GOLDFISH_NEXUS_PIO_BUILD"
 export PLATFORMIO_LIBDEPS_DIR="$GOLDFISH_NEXUS_PIO_LIBDEPS"
 export GOLDFISH_NEXUS_VERSION_HEADER="$GOLDFISH_NEXUS_GENERATED_INCLUDE/version.h"
